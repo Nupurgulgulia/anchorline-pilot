@@ -28,7 +28,7 @@ export async function selfTest(): Promise<Check[]> {
     const c = await alpaca.clock();
     const pos = await alpaca.positions();
     const open = await alpaca.orders({ status: "open", nested: false });
-    return `equity $${Number(a.equity).toFixed(0)}, cash $${Number(a.cash).toFixed(0)}, status ${a.status}, blocked ${a.trading_blocked}, positions ${pos.length}, open orders ${open.length}, market open ${c.is_open}`;
+    return `account ${a.account_number ?? "?"} (opened ${(a.created_at ?? "").slice(0, 10)}), equity $${Number(a.equity).toFixed(0)}, cash $${Number(a.cash).toFixed(0)}, status ${a.status}, blocked ${a.trading_blocked}, positions ${pos.length}, open orders ${open.length}, market open ${c.is_open}`;
   }));
   out.push(await check("alpaca data + news", async () => {
     const t = await alpaca.latestTrades(["SPY"]);

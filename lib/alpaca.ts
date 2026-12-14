@@ -42,7 +42,7 @@ async function call<T>(base: string, path: string, init: RequestInit = {}, retri
 const trade = <T>(path: string, init?: RequestInit, retries?: number) => call<T>(ALPACA_PAPER_BASE, path, init, retries);
 const data = <T>(path: string) => call<T>(ALPACA_DATA_BASE, path);
 
-export interface Account { cash: string; equity: string; last_equity: string; buying_power: string; status: string; trading_blocked: boolean; account_blocked: boolean; }
+export interface Account { account_number?: string; id?: string; created_at?: string; cash: string; equity: string; last_equity: string; buying_power: string; status: string; trading_blocked: boolean; account_blocked: boolean; }
 export interface Position { symbol: string; qty: string; avg_entry_price: string; market_value: string; current_price: string; unrealized_pl: string; unrealized_plpc: string; side: string; }
 export interface Order {
   id: string; client_order_id: string; symbol: string; side: string; type: string; order_class: string;
