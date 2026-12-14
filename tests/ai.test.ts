@@ -34,3 +34,21 @@ describe("AI reply shape checks", () => {
     expect(s.properties.readings.items.properties.d.enum).toEqual(["x", "y"]);
   });
 });
+
+import { vi } from "vitest";
+vi.mock("@/lib/gemini", async (orig) => {
+  const real: any = await orig();
+  return { ...real, geminiJson: vi.fn(async () => ({ readings: [
+    { news_id: 101, symbol: "acme", event_type: "takeover", direction: "positive", materiality: 5, is_new: true, conf_named: true, conf_happened: true, conf_number: true, conf_main: true, quote: "agreed to be acquired", reason: "r" },
+    { news_id: 999, symbol: "ACME", event_type: "takeover", direction: "positive", materiality: 5, is_new: true, conf_named: true, conf_happened: true, conf_number: true, conf_main: true, quote: "x", reason: "r" },
+    { news_id: 101, symbol: "XYZ", event_type: "takeover", direction: "positive", materiality: 5, is_new: true, conf_named: true, conf_happened: true, conf_number: true, conf_main: true, quote: "x", reason: "r" },
+  ] })) };
+});
+describe("reader with database ids", () => {
+  it("matches bigint ids that arrive as text, and still drops unasked ids and invented stocks", async () => {
+    const { readNewsBatch } = await import("@/lib/reader");
+    const m = await readNewsBatch([{ id: "101" as unknown as number, source: "benzinga", headline: "h", body: "b", symbols: ["ACME"], published_at: "" }]);
+    expect(m.get(101)?.map((r) => r.symbol)).toEqual(["ACME"]);
+    expect(m.size).toBe(1);
+  });
+});

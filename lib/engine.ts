@@ -47,14 +47,15 @@ export async function analyseNews(args: { rules: Rules; rulesVersion: number; se
     await q(`UPDATE news_items SET ai_attempts = ai_attempts + 1 WHERE id = ANY($1::bigint[])`, [batch.map((b) => b.id)]);
     let readings: Map<number, (AiReading & { news_id: number })[]>;
     try {
-      readings = await readNewsBatch(batch.map((b) => ({ id: b.id, source: b.source_key, headline: b.headline, body: b.body, symbols: b.symbols, published_at: b.published_at })));
+      readings = await readNewsBatch(batch.map((b) => ({ id: Number(b.id), source: b.source_key, headline: b.headline, body: b.body, symbols: b.symbols, published_at: b.published_at })));
     } catch (e) {
       healthy = false;
       log.push(`analyse: AI failed (${e instanceof GeminiUnavailable ? e.message.slice(0, 120) : "error"}); no new buys this run`);
       break;
     }
     for (const it of batch) {
-      const rs = readings.get(it.id) ?? [];
+      const rs = readings.get(Number(it.id)) ?? [];
+      if (!rs.length) tally["no reading"] = (tally["no reading"] ?? 0) + 1;
       const text = `${it.headline}\n${it.body}`;
       for (const r of rs) {
         const t = trust[it.source_key] ?? 0;

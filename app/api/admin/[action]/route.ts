@@ -14,7 +14,7 @@ function authorised(req: Request): boolean {
   return !!secret && given.length === secret.length && timingSafeEqual(Buffer.from(given), Buffer.from(secret));
 }
 
-/** Protected maintenance actions, answered synchronously: migrate | selftest | status. Never returns secrets. */
+/** Protected maintenance actions, answered synchronously: migrate | selftest | status | requeue. Never returns secrets. */
 export async function POST(req: Request, ctx: { params: Promise<{ action: string }> }) {
   if (!authorised(req)) return Response.json({ ok: false }, { status: 401 });
   const { action } = await ctx.params;
@@ -23,6 +23,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
     if (action === "selftest") {
       const checks = await selfTest();
       return Response.json({ ok: checks.every((c) => c.ok), checks });
+    }
+    if (action === "requeue") {
+      // Put back items that were marked read but produced no signal (e.g. after a reader bug), for a fresh read.
+      const rows = await q(`UPDATE news_items n SET status='new', ai_attempts=0 WHERE status='read'
+        AND NOT EXISTS (SELECT 1 FROM signals s WHERE s.news_id=n.id) RETURNING id`);
+      return Response.json({ ok: true, requeued: rows.length });
     }
     if (action === "status") {
       const [news, signals, trades, runs, ai, top] = await Promise.all([

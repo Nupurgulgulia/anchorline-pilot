@@ -149,7 +149,8 @@ export function stripFences(s: string): string {
 }
 
 async function logCall(purpose: string, model: string, inTok: number, outTok: number, ok: boolean, error?: string, reportedCost?: number) {
-  const cost = reportedCost ?? (inTok * PRICE_IN + outTok * PRICE_OUT) / 1_000_000;
+  const computed = (inTok * PRICE_IN + outTok * PRICE_OUT) / 1_000_000;
+  const cost = reportedCost && reportedCost > 0 ? reportedCost : computed;
   await q(`INSERT INTO ai_calls (purpose, model, input_tokens, output_tokens, cost_usd, ok, error) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
     [purpose, model, inTok, outTok, cost, ok, error ? redact(error).slice(0, 500) : null]).catch(() => {});
 }

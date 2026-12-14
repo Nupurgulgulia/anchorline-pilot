@@ -77,10 +77,12 @@ export async function readNewsBatch(items: NewsForAi[]): Promise<Map<number, (Ai
     purpose: "read_news", system: SYSTEM, user, schema: SCHEMA, maxOutputTokens: 600 * items.length + 400,
   });
   const out = new Map<number, (AiReading & { news_id: number })[]>();
-  const valid = new Set(items.map((i) => i.id));
+  // Ids may arrive as strings (Postgres bigint) or numbers (AI JSON): compare as numbers.
+  const valid = new Set(items.map((i) => Number(i.id)));
   for (const r of res.readings ?? []) {
+    r.news_id = Number(r.news_id);
     if (!valid.has(r.news_id)) continue;                          // ignore anything not asked for
-    const allowed = items.find((i) => i.id === r.news_id)!.symbols;
+    const allowed = items.find((i) => Number(i.id) === r.news_id)!.symbols.map((s) => String(s).toUpperCase());
     if (!allowed.includes(String(r.symbol).toUpperCase())) continue; // AI may not invent a stock
     r.symbol = String(r.symbol).toUpperCase();
     r.materiality = Math.max(1, Math.min(5, Math.round(Number(r.materiality) || 1)));
