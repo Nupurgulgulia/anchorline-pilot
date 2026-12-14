@@ -99,7 +99,7 @@ export default async function Karthik() {
           rows={d.costByDay.map((c) => [c.day, c.calls, c.failed, money(c.cost, 3), "$0.00", <b key="t">{money(c.cost, 2)}</b>])} />
       </Section>
 
-      <Section title="System health: latest scheduled runs">
+      <Section title="System health: latest scheduled runs" note={d.errors.length ? <span style={{ color: "#b42318" }}>Some data could not be loaded: {d.errors.join(" · ")}</span> : "All dashboard data loaded."}>
         <Table head={["When (IST)", "Job", "Result", "Summary"]}
           rows={d.runs.map((x) => [ist(x.started_at as string), String(x.job), x.success === null ? "running" : x.success ? "ok" : "FAILED", String(x.summary ?? "").replace(/\n/g, " · ").slice(0, 200)])} />
       </Section>
