@@ -16,10 +16,10 @@ async function check(name: string, fn: () => Promise<string>): Promise<Check> {
 export async function selfTest(): Promise<Check[]> {
   const out: Check[] = [];
   out.push(await check("env", async () => {
-    const need = ["ALPACA_KEY_ID", "ALPACA_SECRET_KEY", "GEMINI_API_KEY", "DATABASE_URL", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "REPORT_TO", "KARTHIK_FROM", "ALERT_TO", "SEC_USER_AGENT", "JOB_SECRET", "DRY_RUN"];
+    const need = ["ALPACA_KEY_ID", "ALPACA_SECRET_KEY", env.aiProvider === "openrouter" ? "OPENROUTER_API_KEY" : "GEMINI_API_KEY", "DATABASE_URL", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "REPORT_TO", "KARTHIK_FROM", "ALERT_TO", "SEC_USER_AGENT", "JOB_SECRET", "DRY_RUN"];
     const missing = need.filter((n) => !process.env[n]?.trim());
     if (missing.length) throw new Error(`missing: ${missing.join(", ")}`);
-    return `all set; DRY_RUN=${env.dryRun}; model=${env.geminiModel}`;
+    return `all set; DRY_RUN=${env.dryRun}; model=${env.geminiModel} via ${env.aiProvider}`;
   }));
   out.push(await check("alpaca paper", async () => {
     assertPaperOnly(ALPACA_PAPER_BASE);
@@ -42,7 +42,7 @@ export async function selfTest(): Promise<Check[]> {
   out.push(await check("gemini", async () => {
     const r = await geminiJson<{ ok: boolean }>({ purpose: "selftest", system: "Reply with the JSON object only.", user: "Return ok=true.",
       schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] }, maxOutputTokens: 20 });
-    return `model ${env.geminiModel} answered ok=${r.ok}`;
+    return `model ${env.geminiModel} via ${env.aiProvider} answered ok=${r.ok}`;
   }));
   out.push(await check("sec", async () => {
     const res = await fetch("https://www.sec.gov/files/company_tickers.json", { headers: { "User-Agent": env.secUserAgent } });
