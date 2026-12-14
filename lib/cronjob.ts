@@ -13,6 +13,15 @@ function key(): string {
 }
 
 async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  // cron-job.org allows about one request per second: pace calls and retry 429s.
+  for (let attempt = 0; ; attempt++) {
+    await new Promise((r) => setTimeout(r, attempt === 0 ? 1100 : 3000 * attempt));
+    try { return await apiOnce<T>(path, init); }
+    catch (e) { if (attempt >= 4 || !String((e as Error).message).includes("HTTP 429")) throw e; }
+  }
+}
+
+async function apiOnce<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetch(API + path, {
     method: init?.method ?? "GET", cache: "no-store",
     headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json" },
