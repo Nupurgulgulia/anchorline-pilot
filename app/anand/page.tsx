@@ -1,0 +1,45 @@
+import { loadDashboard } from "@/lib/dashboard";
+import { Page, Stats, Section, Table, money, pct, ist, tone } from "../ui";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Anchorline pilot · Mr Anand" };
+
+export default async function Anand() {
+  const d = await loadDashboard();
+  const beat = d.spyPct === null ? null : d.portfolioPct - d.spyPct;
+  const decided = d.wins + d.losses;
+  const winRate = decided ? (d.wins / decided) * 100 : null;
+  const today = d.costByDay[0];
+  const best = [...d.closed].sort((a, b) => Number(b.excess_pct) - Number(a.excess_pct))[0];
+  const worst = [...d.closed].sort((a, b) => Number(a.excess_pct) - Number(b.excess_pct))[0];
+  const rulesVersion = d.rules?.version ?? 1;
+  return (
+    <Page title="Mr Anand: summary" subtitle={<>As of {ist(d.asOf)} IST · paper account · {d.dryRun ? "dry run" : "trading on its own"}</>}>
+      <Stats items={[
+        { label: "Portfolio", value: money(d.equity), note: `${pct(d.portfolioPct)} since start` },
+        { label: "vs S&P 500", value: beat === null ? "–" : pct(beat), color: tone(beat), note: `SPY ${pct(d.spyPct)}` },
+        { label: "Completed trades", value: `${d.closed.length} of ${d.completedTarget}`, note: winRate === null ? "no results yet" : `${winRate.toFixed(0)}% beat the market` },
+        { label: "Open positions", value: d.holdings.length, note: `cash ${d.cashPct.toFixed(0)}%` },
+        { label: "Running cost", value: money(d.costTotal?.cost ?? 0, 2), note: `today ${money(today?.cost ?? 0, 2)}` },
+      ]} />
+      <Section title="In one paragraph">
+        <p style={{ margin: 0, fontSize: 15 }}>
+          The pilot has completed {d.closed.length} trade{d.closed.length === 1 ? "" : "s"} ({d.wins} beat the S&P 500, {d.losses} trailed it) and holds {d.holdings.length} stock{d.holdings.length === 1 ? "" : "s"} now.
+          {" "}The portfolio is {pct(d.portfolioPct)} since the start{d.spyPct === null ? "" : `, against ${pct(d.spyPct)} for the S&P 500`}.
+          {" "}Realised profit so far is {money(d.realised)}. Karthik's rules are on version {rulesVersion}
+          {rulesVersion > 1 ? `, changed ${rulesVersion - 1} time${rulesVersion === 2 ? "" : "s"} by email` : ", unchanged since launch"}.
+          {" "}{d.lastTickAgeMin !== null && d.lastTickAgeMin <= 40 ? "The system is running normally." : "The system has not run recently and the team has been alerted."}
+        </p>
+      </Section>
+      <Section title="Best and worst completed trade (vs S&P 500)">
+        <Table head={["", "Stock", "Result vs SPY", "Why bought"]} empty="No completed trades yet."
+          rows={best ? [["Best", String(best.symbol), pct(best.excess_pct as number), String(best.reason).slice(0, 140)],
+            ...(worst && worst !== best ? [["Worst", String(worst.symbol), pct(worst.excess_pct as number), String(worst.reason).slice(0, 140)]] : [])] : []} />
+      </Section>
+      <Section title="Held now">
+        <Table head={["Stock", "Value", "P&L", "Sell by"]} empty="No positions."
+          rows={d.holdings.map((h) => [h.symbol, money(h.value), <span key="p" style={{ color: tone(h.pnl) }}>{pct(h.pnlPct)}</span>, h.exitBy ?? "–"])} />
+      </Section>
+    </Page>
+  );
+}

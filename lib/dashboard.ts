@@ -1,0 +1,73 @@
+import { q, one } from "./db";
+import { alpaca } from "./alpaca";
+import { latestPrices } from "./market";
+import { env } from "./env";
+
+/** Everything the three dashboards show, read in one go. Each part fails on its own. */
+const n = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+async function safe<T>(p: Promise<T>, fallback: T): Promise<T> { try { return await p; } catch { return fallback; } }
+
+export interface Holding { symbol: string; qty: number; avg: number; price: number; value: number; pnl: number; pnlPct: number; buyDay: string | null; exitBy: string | null; reason: string | null; url: string | null; stop: number | null; target: number | null }
+
+export async function loadDashboard() {
+  const [acct, positions, start, latest, spyNow] = await Promise.all([
+    safe(alpaca.account(), null),
+    safe(alpaca.positions(), []),
+    safe(one<{ equity: string; spy_price: string | null; taken_at: string }>(`SELECT equity, spy_price, taken_at::text FROM snapshots WHERE kind='start' ORDER BY id LIMIT 1`), null),
+    safe(one<{ equity: string; cash: string; taken_at: string }>(`SELECT equity, cash, taken_at::text FROM snapshots ORDER BY id DESC LIMIT 1`), null),
+    safe(latestPrices(["SPY"]).then((p) => p.SPY ?? null), null),
+  ]);
+  const equity = n(acct?.equity) ?? n(latest?.equity) ?? 100000;
+  const cash = n(acct?.cash) ?? n(latest?.cash) ?? 100000;
+  const startEquity = n(start?.equity) ?? 100000;
+  const startSpy = n(start?.spy_price);
+  const portfolioPct = (equity / startEquity - 1) * 100;
+  const spyPct = startSpy && spyNow ? (spyNow / startSpy - 1) * 100 : null;
+  const dayPct = acct && n(acct.last_equity) ? (equity / Number(acct.last_equity) - 1) * 100 : null;
+
+  const trades = await safe(q<Record<string, unknown>>(
+    `SELECT id, trade_date::text, symbol, source_key, second_source_key, event_type, reason, quote, news_url, score::float, rules_version, status,
+            qty_planned, qty_filled, limit_price::float, stop_price::float, target_price::float, buy_price::float, buy_time::text, buy_day::text, exit_by::text,
+            sell_price::float, sell_time::text, sell_reason, pnl_usd::float, pnl_pct::float, spy_return_pct::float, excess_pct::float, outcome, note
+       FROM trades ORDER BY id DESC LIMIT 200`), []);
+  const bySymbolOpen = new Map(trades.filter((t) => ["open", "pending", "closing"].includes(String(t.status))).map((t) => [String(t.symbol), t]));
+  const holdings: Holding[] = positions.map((p) => {
+    const t = bySymbolOpen.get(p.symbol);
+    return {
+      symbol: p.symbol, qty: Number(p.qty), avg: Number(p.avg_entry_price), price: Number(p.current_price), value: Number(p.market_value),
+      pnl: Number(p.unrealized_pl), pnlPct: Number(p.unrealized_plpc) * 100, buyDay: (t?.buy_day as string) ?? null, exitBy: (t?.exit_by as string) ?? null,
+      reason: (t?.reason as string) ?? null, url: (t?.news_url as string) ?? null, stop: (t?.stop_price as number) ?? null, target: (t?.target_price as number) ?? null,
+    };
+  });
+  const closed = trades.filter((t) => t.status === "closed");
+  const wins = closed.filter((t) => t.outcome === "win").length;
+  const losses = closed.filter((t) => t.outcome === "loss").length;
+  const realised = closed.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0);
+
+  const [rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows] = await Promise.all([
+    safe(one<{ version: number; data: Record<string, unknown>; created_at: string }>(`SELECT version, data, created_at::text FROM rules ORDER BY version DESC LIMIT 1`), null),
+    safe(q<{ version: number; changed_by: string; summary: string; created_at: string }>(`SELECT version, changed_by, summary, created_at::text FROM rules ORDER BY version DESC LIMIT 20`), []),
+    safe(q<Record<string, unknown>>(`SELECT id, from_addr, subject, received_at::text, auth_ok, is_karthik, class, action_taken, rules_version, replied FROM emails ORDER BY id DESC LIMIT 20`), []),
+    safe(q<Record<string, unknown>>(`SELECT key, name, starting_trust::float, wins::float, losses::float, current_trust::float, enabled FROM sources ORDER BY current_trust DESC`), []),
+    safe(q<Record<string, unknown>>(`SELECT event_type, wins::float, losses::float, multiplier::float FROM event_multipliers ORDER BY multiplier DESC`), []),
+    safe(q<Record<string, unknown>>(`SELECT kind, key, old_value::float, new_value::float, credit::float, outcome, trade_id, shadow_id, created_at::text FROM trust_history ORDER BY id DESC LIMIT 20`), []),
+    safe(q<Record<string, unknown>>(`SELECT s.symbol, s.event_type, s.direction, s.materiality, s.confidence::float, s.score::float, s.status, s.reject_reason, n.source_key, n.headline, n.url, s.created_at::text
+             FROM signals s JOIN news_items n ON n.id=s.news_id WHERE s.created_at > now() - interval '24 hours' ORDER BY s.score DESC NULLS LAST LIMIT 25`), []),
+    safe(q<Record<string, unknown>>(`SELECT job, started_at::text, success, left(summary, 300) summary FROM runs ORDER BY id DESC LIMIT 12`), []),
+    safe(q<{ day: string; calls: number; cost: number; failed: number }>(
+      `SELECT (called_at AT TIME ZONE 'Asia/Kolkata')::date::text day, count(*)::int calls, COALESCE(sum(cost_usd),0)::float cost, sum(CASE WHEN ok THEN 0 ELSE 1 END)::int failed
+         FROM ai_calls GROUP BY 1 ORDER BY 1 DESC LIMIT 14`), []),
+    safe(one<{ cost: number; calls: number }>(`SELECT COALESCE(sum(cost_usd),0)::float cost, count(*)::int calls FROM ai_calls`), null),
+    safe(q<Record<string, unknown>>(`SELECT symbol, source_key, event_type, entry_time::text, entry_price::float, exit_price::float, excess_pct::float, outcome FROM shadow_trades ORDER BY id DESC LIMIT 15`), []),
+  ]);
+  const lastTick = runs.find((r) => r.job === "tick" && r.success);
+  const lastTickAgeMin = lastTick ? Math.round((Date.now() - new Date(String(lastTick.started_at)).getTime()) / 60000) : null;
+
+  return {
+    asOf: new Date().toISOString(), dryRun: env.dryRun, accountNumber: acct?.account_number ?? null,
+    equity, cash, startEquity, portfolioPct, spyPct, dayPct, cashPct: (cash / equity) * 100,
+    holdings, trades, closed, wins, losses, realised, completedTarget: 20,
+    rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows, lastTickAgeMin,
+  };
+}
+export type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;
