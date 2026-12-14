@@ -159,9 +159,9 @@ export async function runHealth(now = new Date()): Promise<string> {
       notes.push(await runTick(now));
     }
     const inbox = await one<{ started_at: string }>(`SELECT started_at::text FROM runs WHERE job='inbox' AND success ORDER BY started_at DESC LIMIT 1`);
-    if (inbox && now.getTime() - new Date(inbox.started_at).getTime() > 45 * 60000) {
+    if (inbox && now.getTime() - new Date(inbox.started_at).getTime() > 90 * 60000) {
       ok = false;
-      await alertTeam("inbox_stale", "Inbox job has not run for 45+ minutes", "Check the cron-job.org inbox job.");
+      await alertTeam("inbox_stale", "Inbox job has not run for 90+ minutes", "Check the cron-job.org inbox job.");
       notes.push("inbox stale");
     }
     // stale locks older than 10 minutes are removed (a crashed run can never block forever)

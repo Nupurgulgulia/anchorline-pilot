@@ -393,6 +393,8 @@ export async function runEntries(args: {
     }
     if (preview) {
       buysToday++;
+      // count it as pending, exactly as a real order would be, so the same stock is not picked twice
+      book.openOrders.push({ symbol: c.symbol, side: "buy", qty: String(plan.qty), filled_qty: "0", limit_price: String(plan.limit) } as Order);
       log.push(`BUY ${c.symbol}: ${plan.qty} sh @ limit ${plan.limit}, stop ${plan.stop}, target ${plan.target} (score ${num(c.score).toFixed(2)}, ${c.source_key}${second ? " + " + second.source_key : ""}) | ${c.headline.slice(0, 90)}`);
       continue;
     }
