@@ -39,6 +39,8 @@ export async function analyseNews(args: { rules: Rules; rulesVersion: number; se
   const trust = await sourceTrustMap();
   const mults = await eventMultMap();
   let healthy = true;
+  const tally: Record<string, number> = {};
+  let readCount = 0;
   for (let i = 0; i < toRead.length; i += 8) {
     if (Date.now() > deadline - 60_000) { log.push("analyse: time budget reached, rest next run"); break; }
     const batch = toRead.slice(i, i + 8);
@@ -73,10 +75,13 @@ export async function analyseNews(args: { rules: Rules; rulesVersion: number; se
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT (news_id, symbol) DO NOTHING`,
           [it.id, r.symbol, r.event_type, r.direction, r.materiality, r.is_new, r.conf_named, r.conf_happened, r.conf_number, r.conf_main,
            ev.confidence, t, m, ev.score, r.quote.slice(0, 1000), r.reason.slice(0, 1000), status, reject, rulesVersion]);
+        tally[status] = (tally[status] ?? 0) + 1;
       }
       await q(`UPDATE news_items SET status='read' WHERE id=$1`, [it.id]);
+      readCount++;
     }
   }
+  log.push(`analyse: read ${readCount} of ${toRead.length} items; ${Object.entries(tally).map(([k, v]) => `${k} ${v}`).join(", ") || "no readings"}`);
   return healthy;
 }
 
