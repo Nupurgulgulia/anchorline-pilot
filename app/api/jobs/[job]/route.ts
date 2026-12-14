@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { runHealth, runTick } from "@/lib/jobs";
+import { redact } from "@/lib/env";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,6 +33,11 @@ async function handle(req: Request, ctx: { params: Promise<{ job: string }> }) {
   const { job } = await ctx.params;
   const fn = JOBS[job];
   if (!fn) return Response.json({ ok: false, error: "unknown job" }, { status: 404 });
+  // ?wait=1 (manual testing only): run in the foreground and return the run log
+  if (new URL(req.url).searchParams.get("wait") === "1") {
+    try { return Response.json({ ok: true, job, log: redact(await fn()).slice(0, 50_000) }); }
+    catch (e) { return Response.json({ ok: false, job, error: redact(String((e as Error).message)).slice(0, 2000) }); }
+  }
   after(async () => {
     try { await fn(); } catch (e) { console.error(`job ${job} crashed`, (e as Error).message); }
   });

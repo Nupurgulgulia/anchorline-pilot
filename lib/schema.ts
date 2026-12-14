@@ -1,4 +1,5 @@
--- Anchorline pilot schema. Safe to run repeatedly (IF NOT EXISTS everywhere).
+/** Database schema (single source of truth). Safe to run repeatedly. */
+const schemaSql = `-- Anchorline pilot schema. Safe to run repeatedly (IF NOT EXISTS everywhere).
 
 CREATE TABLE IF NOT EXISTS sources (
   key            text PRIMARY KEY,           -- benzinga, sec_8k, company_pr, us_gov, blog, social
@@ -241,3 +242,5 @@ CREATE TABLE IF NOT EXISTS company_info (
   adv_date    date,
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
+`;
+export default schemaSql;
