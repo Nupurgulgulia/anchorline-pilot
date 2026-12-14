@@ -45,7 +45,7 @@ export function assertPaperOnly(baseUrl: string = ALPACA_PAPER_BASE): void {
 /** Mask anything that looks like a secret before it reaches a log, email or DB row. */
 export function redact(text: string): string {
   let out = text;
-  for (const name of ["ALPACA_KEY_ID", "ALPACA_SECRET_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "DATABASE_URL", "GMAIL_APP_PASSWORD", "JOB_SECRET"]) {
+  for (const name of ["ALPACA_KEY_ID", "ALPACA_SECRET_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "CRONJOB_API_KEY", "DATABASE_URL", "GMAIL_APP_PASSWORD", "JOB_SECRET"]) {
     const v = process.env[name]?.trim();
     if (v && v.length >= 6) out = out.split(v).join(`[${name}]`);
   }

@@ -4,7 +4,6 @@ import { ALPACA_PAPER_BASE, assertPaperOnly, env, redact } from "./env";
 import { geminiJson } from "./gemini";
 import { readNewsBatch } from "./reader";
 import { quoteFound, confidenceOf } from "./scoring";
-import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
 
 type Check = { name: string; ok: boolean; detail: string };
@@ -69,11 +68,10 @@ export async function selfTest(): Promise<Check[]> {
     return "login ok";
   }));
   out.push(await check("gmail imap", async () => {
-    const c = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: env.gmailAddress, pass: env.gmailAppPassword }, logger: false });
-    await c.connect();
-    const s = await c.status("INBOX", { messages: true, unseen: true });
-    await c.logout();
-    return s ? `inbox ${s.messages} messages, ${s.unseen} unread` : "inbox status unavailable";
+    // Log in and open INBOX read-only. No message, count or flag is read or changed.
+    const { withSafeMailbox } = await import("./mailbox");
+    await withSafeMailbox(async (c) => { await c.mailboxOpen("INBOX", { readOnly: true }); });
+    return "login ok; inbox opened read-only (no messages read)";
   }));
   return out;
 }

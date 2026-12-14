@@ -3,6 +3,9 @@ import { migrate } from "@/lib/migrate";
 import { selfTest } from "@/lib/selftest";
 import { redact } from "@/lib/env";
 import { q } from "@/lib/db";
+import { env } from "@/lib/env";
+import { sendMail } from "@/lib/mail";
+import { cronCheck, cronSetup } from "@/lib/cronjob";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +17,7 @@ function authorised(req: Request): boolean {
   return !!secret && given.length === secret.length && timingSafeEqual(Buffer.from(given), Buffer.from(secret));
 }
 
-/** Protected maintenance actions, answered synchronously: migrate | selftest | status | requeue. Never returns secrets. */
+/** Protected maintenance actions, answered synchronously: migrate | selftest | status | requeue | env | testmail | cron_check | cron_setup. Never returns secrets. */
 export async function POST(req: Request, ctx: { params: Promise<{ action: string }> }) {
   if (!authorised(req)) return Response.json({ ok: false }, { status: 401 });
   const { action } = await ctx.params;
@@ -24,6 +27,23 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       const checks = await selfTest();
       return Response.json({ ok: checks.every((c) => c.ok), checks });
     }
+    if (action === "env") {
+      // Names only, never values.
+      const names = ["ALPACA_KEY_ID", "ALPACA_SECRET_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "DATABASE_URL", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD",
+        "JOB_SECRET", "REPORT_TO", "KARTHIK_FROM", "ALERT_TO", "SEC_USER_AGENT", "CRONJOB_API_KEY", "DRY_RUN", "GEMINI_MODEL"];
+      return Response.json({ ok: true, present: Object.fromEntries(names.map((n) => [n, !!process.env[n]?.trim()])), dry_run: env.dryRun, ai: env.aiProvider,
+        karthik_is_own_address: env.karthikFrom === env.gmailAddress.toLowerCase() });
+    }
+    if (action === "testmail") {
+      // Only ever to the mailbox's own address.
+      const r = await sendMail({ to: env.gmailAddress, subject: "Anchorline pilot: connection test", text: "Test message from the deployed Anchorline pilot. No action needed." });
+      return Response.json({ ok: true, sent_to: "own address", accepted: (r?.accepted ?? []).length });
+    }
+    if (action === "cron_check") return Response.json({ ok: true, result: await cronCheck() });
+    if (action === "cron_setup") {
+      const base = process.env.PUBLIC_URL?.trim() || `https://${req.headers.get("host")}`;
+      return Response.json({ ok: true, base, result: await cronSetup(base) });
+    }
     if (action === "requeue") {
       // Put back items that were marked read but produced no signal (e.g. after a reader bug), for a fresh read.
       const rows = await q(`UPDATE news_items n SET status='new', ai_attempts=0 WHERE status='read'
@@ -31,16 +51,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       return Response.json({ ok: true, requeued: rows.length });
     }
     if (action === "status") {
-      const [news, signals, trades, runs, ai, top] = await Promise.all([
+      const [news, signals, trades, emails, runs, ai, top] = await Promise.all([
         q(`SELECT source_key, status, count(*)::int n FROM news_items GROUP BY 1,2 ORDER BY 1,2`),
         q(`SELECT status, count(*)::int n FROM signals GROUP BY 1 ORDER BY 1`),
         q(`SELECT status, count(*)::int n FROM trades GROUP BY 1 ORDER BY 1`),
+        q(`SELECT count(*)::int n FROM emails`),
         q(`SELECT job, success, started_at::text, left(summary, 400) summary FROM runs ORDER BY id DESC LIMIT 5`),
         q(`SELECT count(*)::int calls, sum(cost_usd)::float cost, sum(CASE WHEN ok THEN 0 ELSE 1 END)::int failed FROM ai_calls WHERE called_at > now() - interval '24 hours'`),
         q(`SELECT s.symbol, s.event_type, s.direction, s.materiality, s.confidence::float, s.score::float, s.status, left(coalesce(s.reject_reason,''),120) reject, n.source_key, left(n.headline,100) headline
              FROM signals s JOIN news_items n ON n.id=s.news_id ORDER BY s.score DESC NULLS LAST LIMIT 12`),
       ]);
-      return Response.json({ ok: true, news, signals, trades, runs, ai_24h: ai[0], top_signals: top });
+      return Response.json({ ok: true, news, signals, trades, emails_stored: emails[0]?.n ?? 0, runs, ai_24h: ai[0], top_signals: top });
     }
     return Response.json({ ok: false, error: "unknown action" }, { status: 404 });
   } catch (e) {
