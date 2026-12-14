@@ -317,8 +317,11 @@ const TRANSIENT = /outside entry window|daily buy limit|state uncertain|AI unava
 
 export async function runEntries(args: {
   rules: Rules; rulesVersion: number; sessions: Session[]; book: Book; now: Date; aiHealthy: boolean; deadline: number; log: string[];
+  /** Testing only: run every check but write nothing and send no order; decisions go to the log. */
+  preview?: boolean;
 }) {
   const { rules, rulesVersion, sessions, book, now, aiHealthy, deadline, log } = args;
+  const preview = !!args.preview;
   const today = dateIn(now, ET);
   const st = sessions.find((s) => s.date === today);
   if (!st) return;
@@ -356,7 +359,10 @@ export async function runEntries(args: {
           AND s.source_trust >= $5 AND n.published_at >= $6 ORDER BY s.source_trust DESC LIMIT 1`,
       [c.symbol, c.id, rules.min_materiality, c.source_key, rules.trust_muted, cutoff.toISOString()]);
     const trust = num(c.source_trust);
-    if (trust < rules.trust_alone && !second) continue;            // shadow-only for now; learning tracks it
+    if (trust < rules.trust_alone && !second) {                    // shadow-only for now; learning tracks it
+      if (preview) log.push(`no  ${c.symbol} (${c.source_key}, trust ${trust.toFixed(2)}): needs a second source`);
+      continue;
+    }
     let price = 0, priceAtNews: number | null = null, adv: number | null = null, sector: string | null = null;
     let asset = { tradable: false, cls: "" };
     try {
@@ -380,6 +386,16 @@ export async function runEntries(args: {
       buysToday, buyCapToday: cap, sessionDate: today, entryWindowOpen, dailyChangePct, aiHealthy, stateCertain: book.certain,
       customConditionsClear: customClear,
     });
+    if (!res.ok && preview) {
+      log.push(`no  ${c.symbol} (score ${num(c.score).toFixed(2)}, ${c.source_key}): ${res.reasons.join("; ")}`);
+      if (res.reasons.some((r) => /daily buy limit|state uncertain|AI unavailable|outside entry window|buying paused|sell-everything|no trading on|safety brake/.test(r))) break;
+      continue;
+    }
+    if (preview) {
+      buysToday++;
+      log.push(`BUY ${c.symbol}: ${plan.qty} sh @ limit ${plan.limit}, stop ${plan.stop}, target ${plan.target} (score ${num(c.score).toFixed(2)}, ${c.source_key}${second ? " + " + second.source_key : ""}) | ${c.headline.slice(0, 90)}`);
+      continue;
+    }
     if (!res.ok) {
       const permanent = res.reasons.filter((r) => !TRANSIENT.test(r));
       if (permanent.length) await q(`UPDATE signals SET status='rejected', reject_reason=$2 WHERE id=$1 AND status IN ('candidate','shadow')`, [c.id, res.reasons.join("; ")]);

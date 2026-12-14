@@ -4,7 +4,10 @@ import { selfTest } from "@/lib/selftest";
 import { redact } from "@/lib/env";
 import { q } from "@/lib/db";
 import { env } from "@/lib/env";
-import { sendMail } from "@/lib/mail";
+import { sendMail, alertTeam } from "@/lib/mail";
+import { orderProbe, buyPreview } from "@/lib/probe";
+import { sendReport } from "@/lib/report";
+import { getActiveRules } from "@/lib/rules";
 import { cronCheck, cronSetup } from "@/lib/cronjob";
 
 export const runtime = "nodejs";
@@ -17,7 +20,7 @@ function authorised(req: Request): boolean {
   return !!secret && given.length === secret.length && timingSafeEqual(Buffer.from(given), Buffer.from(secret));
 }
 
-/** Protected maintenance actions, answered synchronously: migrate | selftest | status | requeue | env | testmail | cron_check | cron_setup. Never returns secrets. */
+/** Protected maintenance actions, answered synchronously: migrate | selftest | status | requeue | env | testmail | report | alert | order_probe | preview | cron_check | cron_setup. Never returns secrets. */
 export async function POST(req: Request, ctx: { params: Promise<{ action: string }> }) {
   if (!authorised(req)) return Response.json({ ok: false }, { status: 401 });
   const { action } = await ctx.params;
@@ -35,10 +38,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
         karthik_is_own_address: env.karthikFrom === env.gmailAddress.toLowerCase() });
     }
     if (action === "testmail") {
-      // Only ever to the mailbox's own address.
-      const r = await sendMail({ to: env.gmailAddress, subject: "Anchorline pilot: connection test", text: "Test message from the deployed Anchorline pilot. No action needed." });
-      return Response.json({ ok: true, sent_to: "own address", accepted: (r?.accepted ?? []).length });
+      // Only to the team alert address (never to Karthik or anyone else).
+      const r = await sendMail({ to: env.alertTo || env.gmailAddress, subject: "Anchorline pilot: connection test", text: "Test message from the deployed Anchorline pilot. No action needed." });
+      return Response.json({ ok: true, sent_to: "ALERT_TO", accepted: (r?.accepted ?? []).length });
     }
+    if (action === "report") {
+      const { rules, version } = await getActiveRules();
+      await sendReport({ rules, rulesVersion: version, kind: "daily", now: new Date(), aiHealthy: true, dashboardUrl: process.env.PUBLIC_URL });
+      return Response.json({ ok: true, sent_to: "report recipients (rules.report_to or REPORT_TO)" });
+    }
+    if (action === "alert") {
+      await alertTeam(`test-${Date.now()}`, "Test alert (no action needed)", "This is a test of the Anchorline team alert. Nothing is wrong.");
+      return Response.json({ ok: true, sent_to: "ALERT_TO" });
+    }
+    if (action === "order_probe") return Response.json(await orderProbe());
+    if (action === "preview") return Response.json({ ok: true, log: await buyPreview() });
     if (action === "cron_check") return Response.json({ ok: true, result: await cronCheck() });
     if (action === "cron_setup") {
       const base = process.env.PUBLIC_URL?.trim() || `https://${req.headers.get("host")}`;
