@@ -47,10 +47,12 @@ export async function geminiJson<T>(args: { purpose: string; system: string; use
       const { out, inTok, outTok, costUsd } = parsedRes;
       try {
         const parsed = JSON.parse(stripFences(out)) as T;
+        const missing = missingRequired(parsed, args.schema);
+        if (missing) throw new Error(`reply does not match schema: ${missing}`);
         await logCall(args.purpose, model, inTok, outTok, true, undefined, costUsd);
         return parsed;
-      } catch {
-        lastErr = "unparseable JSON from model";
+      } catch (pe) {
+        lastErr = String((pe as Error)?.message ?? "").startsWith("reply does not match") ? String((pe as Error).message) : "unparseable JSON from model";
         await logCall(args.purpose, model, inTok, outTok, false, lastErr, costUsd);
       }
     } catch (e) {
@@ -82,7 +84,7 @@ function buildRequest(args: { system: string; user: string; schema: object; maxO
         messages: [{ role: "system", content: args.system }, { role: "user", content: args.user }],
         temperature: 0,
         max_tokens: args.maxOutputTokens ?? 4096,
-        response_format: { type: "json_schema", json_schema: { name: "result", schema: args.schema } },
+        response_format: { type: "json_schema", json_schema: { name: "result", strict: true, schema: strictSchema(args.schema) } },
         // Only route to providers that honour the JSON schema. The model itself is fixed (no "models" fallback list).
         provider: { require_parameters: true, allow_fallbacks: true },
         usage: { include: true },
@@ -111,6 +113,35 @@ function buildRequest(args: { system: string; user: string; schema: object; maxO
       return { out, inTok: usage.promptTokenCount ?? 0, outTok: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0) };
     },
   };
+}
+
+/** Copy of a JSON schema with additionalProperties:false on every object (needed for strict mode). */
+export function strictSchema(s: any): any {
+  if (Array.isArray(s)) return s.map(strictSchema);
+  if (!s || typeof s !== "object") return s;
+  const out: any = {};
+  for (const [k, v] of Object.entries(s)) out[k] = k === "enum" ? v : strictSchema(v);
+  if (out.type === "object" && out.properties && out.additionalProperties === undefined) out.additionalProperties = false;
+  return out;
+}
+
+/** Returns a description of the first missing required field (top level and array items), or null. */
+export function missingRequired(value: any, schema: any, path = "$"): string | null {
+  if (!schema || typeof schema !== "object") return null;
+  if (schema.type === "object") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return `${path} is not an object`;
+    for (const k of schema.required ?? []) if (!(k in value)) return `${path}.${k} missing`;
+    for (const [k, sub] of Object.entries(schema.properties ?? {})) {
+      if (k in value) { const m = missingRequired(value[k], sub, `${path}.${k}`); if (m) return m; }
+    }
+  } else if (schema.type === "array") {
+    if (!Array.isArray(value)) return `${path} is not an array`;
+    for (let i = 0; i < value.length; i++) { const m = missingRequired(value[i], schema.items, `${path}[${i}]`); if (m) return m; }
+  } else if (schema.type === "boolean" && typeof value !== "boolean") return `${path} is not true/false`;
+  else if ((schema.type === "integer" || schema.type === "number") && typeof value !== "number") return `${path} is not a number`;
+  else if (schema.type === "string" && typeof value !== "string") return `${path} is not text`;
+  if (schema.enum && !schema.enum.includes(value)) return `${path} has a value outside the allowed list`;
+  return null;
 }
 
 export function stripFences(s: string): string {

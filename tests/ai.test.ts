@@ -16,3 +16,21 @@ describe("AI provider selection", () => {
     expect(JSON.parse(stripFences('{"a":2}'))).toEqual({ a: 2 });
   });
 });
+
+import { missingRequired, strictSchema } from "@/lib/gemini";
+describe("AI reply shape checks", () => {
+  const schema = { type: "object", properties: { readings: { type: "array", items: { type: "object", properties: { a: { type: "boolean" }, d: { type: "string", enum: ["x", "y"] } }, required: ["a", "d"] } } }, required: ["readings"] };
+  it("accepts a matching reply", () => expect(missingRequired({ readings: [{ a: true, d: "x" }] }, schema)).toBeNull());
+  it("rejects a missing top-level field", () => expect(missingRequired({ result: [] }, schema)).toMatch(/readings missing/));
+  it("rejects wrong item types and values", () => {
+    expect(missingRequired({ readings: [{ a: "yes", d: "x" }] }, schema)).toMatch(/not true\/false/);
+    expect(missingRequired({ readings: [{ a: true, d: "z" }] }, schema)).toMatch(/outside the allowed list/);
+    expect(missingRequired({ readings: [{ d: "x" }] }, schema)).toMatch(/a missing/);
+  });
+  it("adds additionalProperties:false to every object for strict mode", () => {
+    const s = strictSchema(schema);
+    expect(s.additionalProperties).toBe(false);
+    expect(s.properties.readings.items.additionalProperties).toBe(false);
+    expect(s.properties.readings.items.properties.d.enum).toEqual(["x", "y"]);
+  });
+});
