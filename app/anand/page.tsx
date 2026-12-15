@@ -22,16 +22,16 @@ export default async function Anand() {
         { label: "Win rate", value: winRate === null ? "–" : `${winRate.toFixed(0)}%`, soft: true },
       ]}
       ticker={tickerFrom(d)}>
+      <Stats four items={[
+        { label: "Since start", value: pct(d.portfolioPct), color: tone(d.portfolioPct), note: `S&P 500 ${pct(d.spyPct)}`, variant: "violet" },
+        { label: "Completed trades", value: `${d.closed.length} of ${d.completedTarget}`, note: winRate === null ? "no results yet" : `${winRate.toFixed(0)}% beat the market` },
+        { label: "Open positions", value: d.holdings.length, note: `cash ${d.cashPct.toFixed(0)}%` },
+        { label: "Running cost", variant: "mint", value: money(d.costTotal?.cost ?? 0, 2), note: `today ${money(today?.cost ?? 0, 2)}` },
+      ]} />
+      <div className="cols" style={{ marginBottom: 14 }}>
       <Section title="Portfolio vs S&P 500" note="Both indexed to 100 at the start.">
         <ValueChart points={d.series} />
       </Section>
-      <Stats items={[
-        { label: "Portfolio", value: money(d.equity), note: `${pct(d.portfolioPct)} since start` },
-        { label: "vs S&P 500", value: beat === null ? "–" : pct(beat), color: tone(beat), note: `SPY ${pct(d.spyPct)}` },
-        { label: "Completed trades", value: `${d.closed.length} of ${d.completedTarget}`, note: winRate === null ? "no results yet" : `${winRate.toFixed(0)}% beat the market` },
-        { label: "Open positions", value: d.holdings.length, note: `cash ${d.cashPct.toFixed(0)}%` },
-        { label: "Running cost", value: money(d.costTotal?.cost ?? 0, 2), note: `today ${money(today?.cost ?? 0, 2)}` },
-      ]} />
       <Section title="In one paragraph">
         <p style={{ margin: 0, fontSize: 15 }}>
           The pilot has completed {d.closed.length} trade{d.closed.length === 1 ? "" : "s"} ({d.wins} beat the S&P 500, {d.losses} trailed it) and holds {d.holdings.length} stock{d.holdings.length === 1 ? "" : "s"} now.
@@ -42,6 +42,8 @@ export default async function Anand() {
           {" "}{d.lastTickAgeMin !== null && d.lastTickAgeMin <= 40 ? "The system is running normally." : "The system has not run recently and the team has been alerted."}
         </p>
       </Section>
+      </div>
+      <div className="cols-2">
       <Section title="Best and worst completed trade (vs S&P 500)">
         <Table head={["", "Stock", "Result vs SPY", "Why bought"]} empty="No completed trades yet."
           rows={best ? [["Best", String(best.symbol), pct(best.excess_pct as number), String(best.reason).slice(0, 140)],
@@ -51,6 +53,7 @@ export default async function Anand() {
         <Table head={["Stock", "Value", "P&L", "Sell by"]} empty="No positions."
           rows={d.holdings.map((h) => [h.symbol, money(h.value), <span key="p" style={{ color: tone(h.pnl) }}>{pct(h.pnlPct)}</span>, h.exitBy ?? "–"])} />
       </Section>
+      </div>
     </Page>
   );
 }

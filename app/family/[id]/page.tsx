@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { loadDashboard } from "@/lib/dashboard";
 import { FAMILIES, familyViews, sellReasonText, CATEGORY_LABEL } from "@/lib/families";
-import { Page, Stats, Section, Table, Link, money, pct, ist, tone } from "../../ui";
+import { Page, Stats, Section, Table, NewsLink, money, pct, ist, tone } from "../../ui";
 import { RiskBadge, LimitLine } from "../shared";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +41,7 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
         { label: "Skipped", value: v.skipped.length },
         { label: "Cash", value: money(v.cash) },
       ]}>
+      <div className="cols-2" style={{ marginBottom: 14 }}>
       <Section title="Your family's profile">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 8, fontSize: 14 }}>
           <div>Risk appetite: <RiskBadge risk={f.risk} /></div>
@@ -52,6 +53,16 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
           <div style={{ gridColumn: "1 / -1" }}>Does not invest in: <b>{prefs.length ? prefs.join(", ") : "no restrictions"}</b></div>
         </div>
       </Section>
+      <Section title="Losses">
+        <div style={{ fontSize: 15 }}>
+          {v.biggestLoss
+            ? <>Your biggest loss is <b style={{ color: tone(v.biggestLoss.amount) }}>{money(v.biggestLoss.amount, 2)}</b> on {v.biggestLoss.symbol} ({v.biggestLoss.open ? "still held, so this can still change" : "already sold"}).
+              {" "}Total losses: {money([...v.sold.filter((s) => s.pnl < 0).map((s) => s.pnl), ...v.holdings.filter((h) => h.pnl < 0).map((h) => h.pnl)].reduce((a, x) => a + x, 0), 2)}.</>
+            : <>No losses so far.</>}
+          {" "}<LimitLine v={v} />. A single stock is sold automatically if it falls about 3%.
+        </div>
+      </Section>
+      </div>
 
       <Stats items={[
         { label: "Your money now", value: money(v.value, 2), note: `started with ${money(v.start, 2)}` },
@@ -66,13 +77,13 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
         <Table head={["Stock", "Industry", "Your shares", "Bought at", "Worth now", "Gain / loss", "Bought on", "Will be sold by", "Why it was bought"]} empty="Nothing invested right now. All your money is in cash."
           rows={v.holdings.map((h) => [<b key="s">{h.symbol}</b>, h.sector ?? "–", h.shares, money(h.boughtAt, 2), money(h.value, 2),
             <span key="p" style={{ color: tone(h.pnl) }}>{money(h.pnl, 2)} ({pct(h.pnlPct)})</span>, h.buyDay ?? "–", h.sellBy ?? "–",
-            <span key="l"><Link href={h.url}>{(h.why ?? "–").slice(0, 140)}</Link>{h.overflow ? " (held temporarily: other families were fully invested)" : ""}</span>])} />
+            <span key="l"><NewsLink url={h.url}>{(h.why ?? "–").slice(0, 140)}</NewsLink>{h.overflow ? " (held temporarily: other families were fully invested)" : ""}</span>])} />
       </Section>
 
       <Section title="What was bought with your funds">
         <Table head={["Date", "Stock", "Your shares", "Price", "Your amount", "Now", "Why"]} empty="Nothing bought for your family yet."
           rows={v.bought.map((b) => [b.date, <b key="s">{b.symbol}</b>, b.shares, money(b.price, 2), money(b.amount, 2), b.status === "closed" ? "sold" : "held",
-            <Link key="l" href={b.url}>{b.why.slice(0, 140)}</Link>])} />
+            <NewsLink key="l" url={b.url}>{b.why.slice(0, 140)}</NewsLink>])} />
       </Section>
 
       <Section title="What was sold from your funds">
@@ -81,26 +92,16 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
             <span key="p" style={{ color: tone(s.pnl) }}>{money(s.pnl, 2)} ({pct(s.pnlPct)})</span>, s.why])} />
       </Section>
 
+      <div className="cols-2" style={{ marginBottom: 14 }}>
       <Section title="Trades your family skipped" note="Bought for other families, but not for yours, because of your preferences.">
         <Table head={["Stock", "Why skipped", "How it did"]} empty="None: every trade so far matched your preferences."
           rows={v.skipped.map((s) => [<b key="s">{s.symbol}</b>, `you avoid ${s.reason}`, s.outcome])} />
       </Section>
-
-      <Section title="Losses">
-        <div style={{ fontSize: 15 }}>
-          {v.biggestLoss
-            ? <>Your biggest loss is <b style={{ color: tone(v.biggestLoss.amount) }}>{money(v.biggestLoss.amount, 2)}</b> on {v.biggestLoss.symbol} ({v.biggestLoss.open ? "still held, so this can still change" : "already sold"}).
-              {" "}Total losses: {money([...v.sold.filter((s) => s.pnl < 0).map((s) => s.pnl), ...v.holdings.filter((h) => h.pnl < 0).map((h) => h.pnl)].reduce((a, x) => a + x, 0), 2)}.</>
-            : <>No losses so far.</>}
-          {" "}<LimitLine v={v} />. A single stock is sold automatically if it falls about 3%.
-        </div>
-      </Section>
-
       <Section title="Recent activity in plain words">
         {plain.length ? <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>{plain.map((p, i) => <li key={i}>{p.when ? <span style={{ color: "var(--faint)" }}>{p.when} · </span> : null}{p.text}</li>)}</ul>
           : <div className="empty">No activity yet.</div>}
       </Section>
-
+      </div>
       <div style={{ fontSize: 13, marginTop: 6 }}><a href="/family">← All family portfolios</a></div>
     </Page>
   );

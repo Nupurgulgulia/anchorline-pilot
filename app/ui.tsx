@@ -8,13 +8,56 @@ export const ist = (iso: string | null | undefined) =>
   !iso ? "–" : new Date(iso.replace(" ", "T").replace(/\+00$/, "Z")).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 export const tone = (v: number | null | undefined) => (v === null || v === undefined ? undefined : v > 0 ? "var(--up)" : v < 0 ? "var(--down)" : undefined);
 
-type Nav = "home" | "karthik" | "family" | "anand";
+type Nav = "home" | "karthik" | "family" | "anand" | "settings";
 const LINKS: { key: Nav; href: string; label: string }[] = [
   { key: "home", href: "/", label: "Overview" },
   { key: "karthik", href: "/karthik", label: "Karthik" },
   { key: "family", href: "/family", label: "Families" },
   { key: "anand", href: "/anand", label: "Mr Anand" },
+  { key: "settings", href: "/settings", label: "Settings" },
 ];
+
+/**
+ * Some feeds hand over a section/index page (e.g. ".../contracts-list/") instead of the article.
+ * An article URL has a long slug, a long number, or a file extension in its last path segment.
+ */
+export function isArticleUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    const last = u.pathname.replace(/\/+$/, "").split("/").pop() ?? "";
+    if (/-list$|^(news|newsroom|latest-news|industry|category|tag|topics?|press-releases?)$/i.test(last)) return false;
+    return last.length >= 20 || /\d{5,}/.test(last) || /\.(htm|html|txt|pdf|php|aspx?)$/i.test(last) || u.searchParams.size > 0;
+  } catch { return false; }
+}
+
+/** Link to the story; if the feed gave an index page, link to a search for the exact headline instead. */
+export function NewsLink({ url, headline, children }: { url?: string | null; headline?: string | null; children: ReactNode }) {
+  if (isArticleUrl(url)) return <Link href={url}>{children}</Link>;
+  if (!headline) return <>{children}</>;
+  const host = (() => { try { return url ? new URL(url).hostname.replace(/^www\./, "") : ""; } catch { return ""; } })();
+  const q = encodeURIComponent(`"${headline.slice(0, 120)}"${host ? " site:" + host : ""}`);
+  return <Link href={`https://www.google.com/search?q=${q}`}>{children}</Link>;
+}
+
+/** Pill tabs inside a page, driven by ?tab= so they work without client JavaScript. */
+export function Tabs({ base, active, tabs }: { base: string; active: string; tabs: { key: string; label: string; count?: number }[] }) {
+  return (
+    <nav className="tabs">
+      {tabs.map((t) => <a key={t.key} href={`${base}?tab=${t.key}`} className={`tab${active === t.key ? " active" : ""}`}>{t.label}{t.count !== undefined ? <span className="count">{t.count}</span> : null}</a>)}
+    </nav>
+  );
+}
+
+/** Collapsible panel. */
+export function Fold({ title, summary, children, open }: { title: string; summary?: ReactNode; children: ReactNode; open?: boolean }) {
+  return (
+    <details className="acc" open={open}>
+      <summary><span>{title}{summary ? <span className="fold-sum">{summary}</span> : null}</span></summary>
+      <div className="acc-body" style={{ color: "var(--text)" }}>{children}</div>
+    </details>
+  );
+}
 
 export interface TickerItem { label: string; value: ReactNode }
 
@@ -58,9 +101,9 @@ export function Page({ title, subtitle, children, active, kicker, hero, heroStat
   );
 }
 
-export function Stats({ items }: { items: { label: string; value: ReactNode; note?: ReactNode; color?: string; variant?: "violet" | "mint" }[] }) {
+export function Stats({ items, four }: { four?: boolean; items: { label: string; value: ReactNode; note?: ReactNode; color?: string; variant?: "violet" | "mint" }[] }) {
   return (
-    <div className="grid-stats">
+    <div className={`grid-stats${four ? " four" : ""}`}>
       {items.map((s) => (
         <div key={s.label} className={`stat${s.variant ? " " + s.variant : ""}`}>
           <div className="l">{s.label}</div>

@@ -11,7 +11,7 @@ async function safe<T>(p: Promise<T>, fallback: T, label = "data"): Promise<T> {
   try { return await p; } catch (e) { errors.push(`${label}: ${(e as Error).message.slice(0, 160)}`); return fallback; }
 }
 
-export interface Holding { symbol: string; qty: number; avg: number; price: number; value: number; pnl: number; pnlPct: number; buyDay: string | null; exitBy: string | null; reason: string | null; url: string | null; stop: number | null; target: number | null }
+export interface Holding { symbol: string; qty: number; avg: number; price: number; value: number; pnl: number; pnlPct: number; buyDay: string | null; exitBy: string | null; reason: string | null; url: string | null; headline: string | null; stop: number | null; target: number | null }
 
 export async function loadDashboard() {
   errors = [];
@@ -33,7 +33,8 @@ export async function loadDashboard() {
   const trades = await safe(q<Record<string, unknown>>(
     `SELECT id, trade_date::text, symbol, source_key, second_source_key, event_type, reason, quote, news_url, score::float, rules_version, status,
             qty_planned, qty_filled, limit_price::float, stop_price::float, target_price::float, buy_price::float, buy_time::text, buy_day::text, exit_by::text,
-            sell_price::float, sell_time::text, sell_reason, pnl_usd::float, pnl_pct::float, spy_return_pct::float, excess_pct::float, outcome, note
+            sell_price::float, sell_time::text, sell_reason, pnl_usd::float, pnl_pct::float, spy_return_pct::float, excess_pct::float, outcome, note,
+            (SELECT n.headline FROM news_items n WHERE n.url = trades.news_url ORDER BY n.id LIMIT 1) AS headline
        FROM trades ORDER BY id DESC LIMIT 200`), [], "trades");
   const bySymbolOpen = new Map(trades.filter((t) => ["open", "pending", "closing"].includes(String(t.status))).map((t) => [String(t.symbol), t]));
   const holdings: Holding[] = positions.map((p) => {
@@ -41,7 +42,7 @@ export async function loadDashboard() {
     return {
       symbol: p.symbol, qty: Number(p.qty), avg: Number(p.avg_entry_price), price: Number(p.current_price), value: Number(p.market_value),
       pnl: Number(p.unrealized_pl), pnlPct: Number(p.unrealized_plpc) * 100, buyDay: (t?.buy_day as string) ?? null, exitBy: (t?.exit_by as string) ?? null,
-      reason: (t?.reason as string) ?? null, url: (t?.news_url as string) ?? null, stop: (t?.stop_price as number) ?? null, target: (t?.target_price as number) ?? null,
+      reason: (t?.reason as string) ?? null, url: (t?.news_url as string) ?? null, headline: (t?.headline as string) ?? null, stop: (t?.stop_price as number) ?? null, target: (t?.target_price as number) ?? null,
     };
   });
   const closed = trades.filter((t) => t.status === "closed");
