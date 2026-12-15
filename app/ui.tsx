@@ -14,7 +14,7 @@ export function Page({ title, subtitle, children }: { title: string; subtitle?: 
   return (
     <main style={{ maxWidth: 1100, margin: "0 auto", lineHeight: 1.45 }}>
       <nav style={{ fontSize: 13, marginBottom: 10, color: "#666" }}>
-        <a href="/">Anchorline pilot</a> · <a href="/karthik">Karthik</a> · <a href="/family">Family</a> · <a href="/anand">Mr Anand</a>
+        <a href="/">Anchorline pilot</a> · <a href="/karthik">Karthik</a> · <a href="/family">Families</a> · <a href="/anand">Mr Anand</a>
       </nav>
       <h1 style={{ margin: "4px 0 2px", fontSize: 26 }}>{title}</h1>
       {subtitle ? <div style={{ color: "#555", marginBottom: 16, fontSize: 14 }}>{subtitle}</div> : null}

@@ -5,7 +5,7 @@ A news-driven trading pilot for Anchorline Capital. It reads US company news, de
 **Who decides what:** the AI only reads the news and returns structured data. Plain code then applies the rules, sizes each trade and places the orders. The AI can never place an order, change a rule or see a key.
 
 - Live app: https://anchorline-pilot-mesa-8ce2.vercel.app
-- Dashboards: [/karthik](https://anchorline-pilot-mesa-8ce2.vercel.app/karthik) (everything), [/family](https://anchorline-pilot-mesa-8ce2.vercel.app/family) (one simple view), [/anand](https://anchorline-pilot-mesa-8ce2.vercel.app/anand) (summary). No login. All three are read-only.
+- Dashboards: [/karthik](https://anchorline-pilot-mesa-8ce2.vercel.app/karthik) (everything), [/family](https://anchorline-pilot-mesa-8ce2.vercel.app/family) (a portfolio card for each of the 14 families, plus `/family/1` … `/family/14`, one page per family for its point of contact), [/anand](https://anchorline-pilot-mesa-8ce2.vercel.app/anand) (summary). No login. All three are read-only.
 
 ---
 
@@ -120,6 +120,7 @@ See `.env.example`. Never put real values in the repo.
 | `JOB_SECRET` | Long random string. cron-job.org sends it as `Authorization: Bearer …` |
 | `CRONJOB_API_KEY` | Only needed to create the cron jobs (`cron_setup`) |
 | `DRY_RUN` | `true` runs everything except sending orders |
+| `FAMILY_SHARES` | Optional. 14 comma-separated `Name:weight` entries to name the families and set their shares. If not set, each family owns an equal 1/14 share (the assumption, since the brief gives no amounts). |
 
 ## Admin actions
 
