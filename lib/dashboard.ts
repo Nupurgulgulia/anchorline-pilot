@@ -46,6 +46,15 @@ export async function loadDashboard() {
   });
   const closed = trades.filter((t) => t.status === "closed");
 
+  // Value chart: portfolio and SPY indexed to 100 at the start snapshot, at most ~150 points.
+  const snaps = await safe(q<{ taken_at: string; equity: string; spy_price: string | null }>(
+    `SELECT taken_at::text, equity, spy_price FROM snapshots WHERE taken_at >= now() - interval '10 days' ORDER BY taken_at`), [], "chart");
+  const step = Math.max(1, Math.ceil(snaps.length / 150));
+  const series = snaps.filter((_, i) => i % step === 0 || i === snaps.length - 1).map((x) => ({
+    t: x.taken_at, port: (Number(x.equity) / startEquity) * 100,
+    spy: startSpy && x.spy_price ? (Number(x.spy_price) / startSpy) * 100 : null,
+  }));
+
   // Industry of every traded stock (for the family preferences). Cached in company_info; missing ones are looked up once at the SEC.
   const syms = [...new Set([...trades.map((t) => String(t.symbol)), ...positions.map((p) => p.symbol)])];
   const sectors: Record<string, { desc: string | null; name: string | null }> = {};
@@ -98,7 +107,7 @@ export async function loadDashboard() {
     asOf: new Date().toISOString(), dryRun: env.dryRun, accountNumber: acct?.account_number ?? null,
     equity, cash, startEquity, portfolioPct, spyPct, dayPct, cashPct: (cash / equity) * 100,
     holdings, trades, closed, wins, losses, realised, completedTarget: 20,
-    rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows, lastTickAgeMin, contacts, sectors, errors: [...errors],
+    rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows, lastTickAgeMin, contacts, sectors, series, errors: [...errors],
   };
 }
 export type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;

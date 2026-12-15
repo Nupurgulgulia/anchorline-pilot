@@ -1,5 +1,5 @@
 import { loadDashboard } from "@/lib/dashboard";
-import { Page, Stats, Section, Table, money, pct, ist, tone } from "../ui";
+import { Page, Stats, Section, Table, ValueChart, money, pct, ist, tone, tickerFrom } from "../ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Anchorline pilot · Mr Anand" };
@@ -14,7 +14,17 @@ export default async function Anand() {
   const worst = [...d.closed].sort((a, b) => Number(a.excess_pct) - Number(b.excess_pct))[0];
   const rulesVersion = d.rules?.version ?? 1;
   return (
-    <Page title="Mr Anand: summary" subtitle={<>As of {ist(d.asOf)} IST · paper account · {d.dryRun ? "dry run" : "trading on its own"}</>}>
+    <Page active="anand" dryRun={d.dryRun} kicker={`Summary for Mr Anand · as of ${ist(d.asOf)} IST`} title="How the pilot is doing"
+      subtitle="The whole portfolio at a glance: value, how it compares with the S&P 500, and what has been traded."
+      heroStats={[
+        { label: "Portfolio", value: money(d.equity) },
+        { label: "Vs S&P 500", value: beat === null ? "–" : pct(beat), color: tone(beat) },
+        { label: "Win rate", value: winRate === null ? "–" : `${winRate.toFixed(0)}%`, soft: true },
+      ]}
+      ticker={tickerFrom(d)}>
+      <Section title="Portfolio vs S&P 500" note="Both indexed to 100 at the start.">
+        <ValueChart points={d.series} />
+      </Section>
       <Stats items={[
         { label: "Portfolio", value: money(d.equity), note: `${pct(d.portfolioPct)} since start` },
         { label: "vs S&P 500", value: beat === null ? "–" : pct(beat), color: tone(beat), note: `SPY ${pct(d.spyPct)}` },

@@ -22,7 +22,25 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
   ].sort((a, b) => b.when.localeCompare(a.when)).slice(0, 14);
 
   return (
-    <Page title={`${f.name}: your portfolio`} subtitle={<>Updated {ist(d.asOf)} IST · practice money (Alpaca paper account), not real money · illustrative family profile (the brief gives no family details)</>}>
+    <Page active="family" dryRun={d.dryRun} kicker={`Your family's portfolio · updated ${ist(d.asOf)} IST`} title={f.name}
+      subtitle={<>{f.goal}, over {f.horizon}. Practice money (Alpaca paper account), not real money. Illustrative family profile: the brief gives no family details.</>}
+      hero={<div style={{ marginTop: 14 }}><RiskBadge risk={f.risk} /></div>}
+      heroStats={[
+        { label: "Your money now", value: money(v.value) },
+        { label: v.gain >= 0 ? "Gain" : "Loss", value: `${money(v.gain, 2)} (${pct(v.gainPct)})`, color: tone(v.gain) },
+        { label: "Invested", value: `${v.investedPct.toFixed(0)}%`, soft: true },
+      ]}
+      ticker={[
+        { label: "Committed", value: money(f.capital) },
+        { label: "Value", value: money(v.value, 2) },
+        { label: "Gain / loss", value: <span style={{ color: tone(v.gain) }}>{money(v.gain, 2)}</span> },
+        { label: "Loss limit", value: `${f.lossLimitPct}%` },
+        { label: "Holdings", value: v.holdings.length },
+        { label: "Bought", value: v.bought.length },
+        { label: "Sold", value: v.sold.length },
+        { label: "Skipped", value: v.skipped.length },
+        { label: "Cash", value: money(v.cash) },
+      ]}>
       <Section title="Your family's profile">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 8, fontSize: 14 }}>
           <div>Risk appetite: <RiskBadge risk={f.risk} /></div>
@@ -79,11 +97,11 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
       </Section>
 
       <Section title="Recent activity in plain words">
-        {plain.length ? <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>{plain.map((p, i) => <li key={i}>{p.when ? <span style={{ color: "#666" }}>{p.when} · </span> : null}{p.text}</li>)}</ul>
-          : <div style={{ color: "#777", fontSize: 14 }}>No activity yet.</div>}
+        {plain.length ? <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>{plain.map((p, i) => <li key={i}>{p.when ? <span style={{ color: "var(--faint)" }}>{p.when} · </span> : null}{p.text}</li>)}</ul>
+          : <div className="empty">No activity yet.</div>}
       </Section>
 
-      <div style={{ fontSize: 13 }}><a href="/family">← All family portfolios</a></div>
+      <div style={{ fontSize: 13, marginTop: 6 }}><a href="/family">← All family portfolios</a></div>
     </Page>
   );
 }
