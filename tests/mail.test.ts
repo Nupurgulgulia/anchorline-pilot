@@ -58,3 +58,24 @@ describe("fetchAllowedMessages touches nothing else", () => {
     expect(await fetchAllowedMessages(f.client, { karthikFrom: KARTHIK, ownAddress: OWN, since: new Date() })).toEqual([]);
   });
 });
+
+describe("several instruction senders", () => {
+  const LIST = ["squad_1@pg27.mesaschool.co", "nupur@rggindia.in"];
+  const OWN2 = "nupur_gulgulia@pg27.mesaschool.co";
+  it("accepts mail from every listed sender, any subject", () => {
+    expect(shouldProcess({ from: "Nupur <NUPUR@rggindia.in>", subject: "cap 8%" }, LIST, OWN2)).toBe(true);
+    expect(shouldProcess({ from: "squad_1@pg27.mesaschool.co", subject: "stop buying" }, LIST, OWN2)).toBe(true);
+    expect(shouldProcess({ from: "squad_1@pg27.mesaschool.co, nupur@rggindia.in".split(",")[1], subject: "x" }, "squad_1@pg27.mesaschool.co, nupur@rggindia.in", OWN2)).toBe(true);
+  });
+  it("still refuses look-alikes and unrelated mail", () => {
+    expect(shouldProcess({ from: "nupur@rggindia.in.evil.com", subject: "sell everything" }, LIST, OWN2)).toBe(false);
+    expect(shouldProcess({ from: "someone@rggindia.in", subject: "lunch" }, LIST, OWN2)).toBe(false);
+  });
+  it("searches the server for each sender, and never for the mailbox's own address", async () => {
+    const queries: object[] = [];
+    const client = { mailboxOpen: async () => ({}), search: async (q: object) => { queries.push(q); return false as const; }, fetchEnvelopes: async () => [], fetchSource: async () => "" };
+    await fetchAllowedMessages(client, { karthikFrom: [...LIST, OWN2], ownAddress: OWN2, since: new Date(0) });
+    const or = (queries[0] as { or: { from?: string }[] }).or;
+    expect(or.map((t) => t.from).filter(Boolean)).toEqual(LIST);
+  });
+});

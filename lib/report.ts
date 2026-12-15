@@ -77,7 +77,8 @@ export async function sendReport(args: { rules: Rules; rulesVersion: number; kin
   if (args.dashboardUrl) L.push(`\nDashboard: ${args.dashboardUrl}`);
   L.push(`\nThis is a paper-trading pilot. Nothing here is investment advice.`);
 
-  const to = rules.report_to.length ? rules.report_to : [env.reportTo];
+  // Always the configured recipients, plus any Karthik added by email.
+  const to = [...new Set([...env.reportRecipients, ...rules.report_to.map((x) => x.toLowerCase())])];
   await sendMail({ to, subject, text: L.join("\n") });
   return subject;
 }

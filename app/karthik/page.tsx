@@ -1,4 +1,4 @@
-import { loadDashboard } from "@/lib/dashboard";
+import { loadDashboard, maskEmail } from "@/lib/dashboard";
 import { Page, Stats, Section, Table, Link, money, pct, ist, tone } from "../ui";
 
 export const dynamic = "force-dynamic";
@@ -66,9 +66,18 @@ export default async function Karthik() {
         <Table head={["Version", "When (IST)", "By", "What"]} rows={d.ruleHistory.map((v) => [String(v.version), ist(v.created_at), v.changed_by, v.summary])} />
       </Section>
 
-      <Section title="Emails" note="Only emails from Karthik, or with “Anchorline” in the subject, are ever read. Others are never opened.">
+      <Section title="Who can instruct the system, and who gets reports" note="Instructions are acted on only from these addresses, and only if Gmail confirms the sender (DMARC/DKIM/SPF). Addresses are partly hidden on this public page.">
+        <Table head={["Instruction sender", "Emails received", "Refused (failed check)", "Last email (IST)", "Last subject", "What happened"]} empty="No instruction senders set (KARTHIK_FROM)."
+          rows={d.contacts.senders.map((s) => [<b key="a">{s.address}</b>, s.instructions, s.refused, ist(s.lastAt), s.lastSubject ?? "–", (s.lastAction ?? "–").slice(0, 160)])} />
+        <div style={{ height: 8 }} />
+        <Table head={["Evening report goes to", "How it was added"]} empty="No report recipients set (REPORT_TO)."
+          rows={d.contacts.recipients.map((r) => [<b key="a">{r.address}</b>, r.addedByEmail ? "added by an instruction email" : "system setting"])} />
+        <div style={{ fontSize: 13, color: "#555", marginTop: 6 }}>Report time: {d.contacts.reportTime} IST on trading days · failure alerts go to {d.contacts.alerts ?? "–"} · each sender gets a confirmation reply to their own email.</div>
+      </Section>
+
+      <Section title="Emails" note="Only emails from the instruction senders above, or with “Anchorline” in the subject, are ever read. Others are never opened.">
         <Table head={["Received", "From", "Subject", "Verified", "Type", "What happened", "Replied"]} empty="No emails yet."
-          rows={d.emails.map((e) => [ist(e.received_at as string), String(e.from_addr), String(e.subject), e.auth_ok ? "yes" : "no", String(e.class), String(e.action_taken ?? "–").slice(0, 220), e.replied ? "yes" : "no"])} />
+          rows={d.emails.map((e) => [ist(e.received_at as string), maskEmail(String(e.from_addr)), String(e.subject), e.auth_ok ? "yes" : "no", String(e.class), String(e.action_taken ?? "–").slice(0, 220), e.replied ? "yes" : "no"])} />
       </Section>
 
       <Section title="What the system learned" note="Only source trust and event multipliers change. Hard limits never do.">

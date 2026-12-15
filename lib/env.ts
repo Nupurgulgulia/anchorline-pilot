@@ -24,7 +24,11 @@ export const env = {
   get gmailAddress() { return read("GMAIL_ADDRESS"); },
   get gmailAppPassword() { return read("GMAIL_APP_PASSWORD"); },
   get reportTo() { return read("REPORT_TO"); },
+  /** Every evening-report recipient (REPORT_TO may list several, comma separated). */
+  get reportRecipients() { return splitAddresses(read("REPORT_TO")); },
   get karthikFrom() { return read("KARTHIK_FROM").toLowerCase(); },
+  /** Every address whose authenticated email may give instructions (KARTHIK_FROM may list several). */
+  get instructionSenders() { return splitAddresses(read("KARTHIK_FROM")); },
   get alertTo() { return read("ALERT_TO", false); },
   get secUserAgent() { return read("SEC_USER_AGENT"); },
   get jobSecret() { return read("JOB_SECRET"); },
@@ -50,4 +54,8 @@ export function redact(text: string): string {
     if (v && v.length >= 6) out = out.split(v).join(`[${name}]`);
   }
   return out.replace(/postgres(ql)?:\/\/[^\s"']+/gi, "[DATABASE_URL]");
+}
+
+export function splitAddresses(v: string): string[] {
+  return [...new Set(v.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))];
 }

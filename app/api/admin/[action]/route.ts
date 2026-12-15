@@ -35,7 +35,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       const names = ["ALPACA_KEY_ID", "ALPACA_SECRET_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "DATABASE_URL", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD",
         "JOB_SECRET", "REPORT_TO", "KARTHIK_FROM", "ALERT_TO", "SEC_USER_AGENT", "CRONJOB_API_KEY", "DRY_RUN", "GEMINI_MODEL"];
       return Response.json({ ok: true, present: Object.fromEntries(names.map((n) => [n, !!process.env[n]?.trim()])), dry_run: env.dryRun, ai: env.aiProvider,
-        karthik_is_own_address: env.karthikFrom === env.gmailAddress.toLowerCase() });
+        instruction_senders: env.instructionSenders, report_recipients: env.reportRecipients, alert_to: env.alertTo,
+        own_address_in_senders: env.instructionSenders.includes(env.gmailAddress.toLowerCase()) });
     }
     if (action === "testmail") {
       // Only to the team alert address (never to Karthik or anyone else).

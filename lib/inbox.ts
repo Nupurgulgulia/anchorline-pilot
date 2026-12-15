@@ -71,7 +71,7 @@ async function statusContext(rules: Rules, version: number): Promise<string> {
 }
 
 export async function runInbox(now = new Date()): Promise<string> {
-  const karthik = env.karthikFrom;
+  const karthik = env.instructionSenders;
   const own = env.gmailAddress;
   const since = new Date(now.getTime() - 3 * 86400_000);
   // 1) mailbox, read-only, allowed mail only. No database work unless something is found.
@@ -108,14 +108,14 @@ export async function runInbox(now = new Date()): Promise<string> {
 
 async function handle(p: Parsed, now: Date): Promise<string> {
   const from = bareAddress(p.from);
-  const isKarthikAddr = from === bareAddress(env.karthikFrom);
+  const isKarthikAddr = env.instructionSenders.includes(from);
   const auth = senderAuthenticated(p.authResults, from);
   const subj = p.subject.slice(0, 200);
 
   // Not Karthik (an "Anchorline" subject from someone else), or Karthik's address without proof: never changes anything.
   if (!isKarthikAddr || !auth.ok) {
     const cls = isKarthikAddr ? "refused" : "ignored";
-    const why = isKarthikAddr ? `sender not authenticated (${auth.why})` : "only Karthik's address can change rules";
+    const why = isKarthikAddr ? `sender not authenticated (${auth.why})` : "only an authorised instruction sender can change rules";
     await q(`INSERT INTO emails (message_id, from_addr, subject, received_at, auth_ok, is_karthik, class, action_taken, status)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'done') ON CONFLICT (message_id) DO NOTHING`,
       [p.messageId, from, subj, p.date, auth.ok, false, cls, `no change: ${why}`]);

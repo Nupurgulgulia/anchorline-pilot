@@ -52,3 +52,19 @@ describe("reader with database ids", () => {
     expect(m.size).toBe(1);
   });
 });
+
+import { splitAddresses } from "@/lib/env";
+describe("address lists in settings", () => {
+  it("splits, lower-cases, de-duplicates and drops junk", () => {
+    expect(splitAddresses(" squad_1@pg27.mesaschool.co, Nupur@RGGindia.in; nupur@rggindia.in ,, not-an-email "))
+      .toEqual(["squad_1@pg27.mesaschool.co", "nupur@rggindia.in"]);
+  });
+});
+
+import { maskEmail } from "@/lib/dashboard";
+describe("addresses on public dashboards", () => {
+  it("are partly hidden", () => {
+    expect(maskEmail("nupur@rggindia.in")).toBe("nu***@rggindia.in");
+    expect(maskEmail("squad_1@pg27.mesaschool.co")).toBe("sq***@pg27.mesaschool.co");
+  });
+});

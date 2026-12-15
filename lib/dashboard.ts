@@ -64,6 +64,22 @@ export async function loadDashboard() {
     safe(one<{ cost: number; calls: number }>(`SELECT COALESCE(sum(cost_usd),0)::float cost, count(*)::int calls FROM ai_calls`), null),
     safe(q<Record<string, unknown>>(`SELECT symbol, source_key, event_type, entry_time::text, entry_price::float, exit_price::float, excess_pct::float, outcome FROM shadow_trades ORDER BY id DESC LIMIT 15`), []),
   ]);
+  // Who may instruct the system and who receives reports (addresses masked on these public pages).
+  const tryList = (f: () => string[]) => { try { return f(); } catch { return []; } };
+  const senders = tryList(() => env.instructionSenders);
+  const reportRules = ((rules?.data as { report_to?: string[] })?.report_to ?? []).map((x) => x.toLowerCase());
+  const recipients = [...new Set([...tryList(() => env.reportRecipients), ...reportRules])];
+  const perSender = await safe(q<{ from_addr: string; n: number; last_at: string; last_subject: string; last_action: string | null; refused: number }>(
+    `SELECT from_addr, count(*)::int AS n, max(received_at)::text AS last_at,
+            (array_agg(subject ORDER BY id DESC))[1] AS last_subject, (array_agg(action_taken ORDER BY id DESC))[1] AS last_action,
+            sum(CASE WHEN class='refused' THEN 1 ELSE 0 END)::int AS refused
+       FROM emails GROUP BY from_addr`), [], "emails by sender");
+  const contacts = {
+    senders: senders.map((a) => { const s = perSender.find((p) => p.from_addr === a); return { address: maskEmail(a), instructions: s?.n ?? 0, refused: s?.refused ?? 0, lastAt: s?.last_at ?? null, lastSubject: s?.last_subject ?? null, lastAction: s?.last_action ?? null }; }),
+    recipients: recipients.map((a) => ({ address: maskEmail(a), addedByEmail: reportRules.includes(a) && !tryList(() => env.reportRecipients).includes(a) })),
+    alerts: (() => { try { return env.alertTo ? maskEmail(env.alertTo) : null; } catch { return null; } })(),
+    reportTime: String((rules?.data as { report_time_ist?: string })?.report_time_ist ?? "19:30"),
+  };
   const lastTick = runs.find((r) => r.job === "tick" && r.success);
   const lastTickAgeMin = lastTick ? Math.round((Date.now() - new Date(String(lastTick.started_at)).getTime()) / 60000) : null;
 
@@ -71,7 +87,14 @@ export async function loadDashboard() {
     asOf: new Date().toISOString(), dryRun: env.dryRun, accountNumber: acct?.account_number ?? null,
     equity, cash, startEquity, portfolioPct, spyPct, dayPct, cashPct: (cash / equity) * 100,
     holdings, trades, closed, wins, losses, realised, completedTarget: 20,
-    rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows, lastTickAgeMin, errors: [...errors],
+    rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows, lastTickAgeMin, contacts, errors: [...errors],
   };
 }
 export type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;
+
+/** "nupur@rggindia.in" -> "nu***@rggindia.in": enough to recognise, not enough to harvest. */
+export function maskEmail(a: string): string {
+  const [user, domain] = a.split("@");
+  if (!domain) return "***";
+  return `${user.slice(0, 2)}***@${domain}`;
+}
