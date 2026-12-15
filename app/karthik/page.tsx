@@ -46,7 +46,7 @@ export default async function Karthik() {
             pct(t.excess_pct as number), String(t.outcome ?? "–"), SELL_REASON[String(t.sell_reason)] ?? String(t.sell_reason ?? "–"), <Link key="l" href={t.news_url as string}>link</Link>])} />
       </Section>
 
-      <Section title={`Rules in force: version ${d.rules?.version ?? "–"}`} note="Only an authenticated email from Karthik can change these. Hard limits cannot be relaxed.">
+      <Section title={`Rules in force: version ${d.rules?.version ?? "–"}`} note="Only an authenticated email from an authorised instruction sender (listed below) can change these. Hard limits cannot be relaxed.">
         <Table head={["Setting", "Value"]} rows={[
           ["Per-stock cap / size of each buy", `${r.max_position_pct}% / ${r.position_pct}%`],
           ["Max open positions / cash floor", `${r.max_open_positions} / ${r.cash_floor_pct}%`],
