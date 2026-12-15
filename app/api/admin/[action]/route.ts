@@ -45,8 +45,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
     }
     if (action === "report") {
       const { rules, version } = await getActiveRules();
-      await sendReport({ rules, rulesVersion: version, kind: "daily", now: new Date(), aiHealthy: true, dashboardUrl: process.env.PUBLIC_URL });
-      return Response.json({ ok: true, sent_to: "report recipients (rules.report_to or REPORT_TO)" });
+      const onlyTo = new URL(req.url).searchParams.get("to") ?? undefined;
+      const r = await sendReport({ rules, rulesVersion: version, kind: "daily", now: new Date(), aiHealthy: true, dashboardUrl: process.env.PUBLIC_URL, onlyTo });
+      return Response.json({ ok: true, subject: r.subject, sent_to: r.to });
     }
     if (action === "alert") {
       await alertTeam(`test-${Date.now()}`, "Test alert (no action needed)", "This is a test of the Anchorline team alert. Nothing is wrong.");

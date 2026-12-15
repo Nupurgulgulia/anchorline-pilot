@@ -10,7 +10,7 @@ const pct = (x: number) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}%`;
 const num = (x: unknown) => (x == null ? 0 : Number(x));
 
 /** Build and send the evening report. `kind` = daily | closing. Returns the subject. */
-export async function sendReport(args: { rules: Rules; rulesVersion: number; kind: "daily" | "closing"; now: Date; aiHealthy: boolean | null; dashboardUrl?: string }) {
+export async function sendReport(args: { rules: Rules; rulesVersion: number; kind: "daily" | "closing"; now: Date; aiHealthy: boolean | null; dashboardUrl?: string; onlyTo?: string }) {
   const { rules, rulesVersion, kind, now, aiHealthy } = args;
   const since = await one<{ t: string }>(`SELECT COALESCE(MAX(done_at), now() - interval '24 hours')::text AS t FROM daily_tasks WHERE task IN ('report','closing_report')`);
   const sinceT = since!.t;
@@ -78,7 +78,11 @@ export async function sendReport(args: { rules: Rules; rulesVersion: number; kin
   L.push(`\nThis is a paper-trading pilot. Nothing here is investment advice.`);
 
   // Always the configured recipients, plus any Karthik added by email.
-  const to = [...new Set([...env.reportRecipients, ...rules.report_to.map((x) => x.toLowerCase())])];
-  await sendMail({ to, subject, text: L.join("\n") });
-  return subject;
+  const all = [...new Set([...env.reportRecipients, ...rules.report_to.map((x) => x.toLowerCase())])];
+  // A test send may go to one configured recipient only; never to an address outside the list.
+  const only = args.onlyTo?.trim().toLowerCase();
+  if (only && !all.includes(only)) throw new Error("onlyTo must be one of the configured report recipients");
+  const to = only ? [only] : all;
+  await sendMail({ to, subject: only ? `[TEST] ${subject}` : subject, text: L.join("\n") });
+  return { subject, to };
 }

@@ -104,7 +104,7 @@ export async function runTick(now = new Date()): Promise<string> {
       if (await claimDailyTask(istDate, "report")) {
         const r = await step("report", log, () => sendReport({ rules, rulesVersion, kind: "daily", now, aiHealthy, dashboardUrl: process.env.PUBLIC_URL }));
         if (!r.ok) { await unclaimDailyTask(istDate, "report"); await alertTeam("report_failed", "Evening report failed", log.join("\n")); }
-        else log.push(`report sent: ${r.value}`);
+        else log.push(`report sent: ${r.value.subject} -> ${r.value.to.join(", ")}`);
       }
     }
 
