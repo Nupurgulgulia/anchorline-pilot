@@ -2,6 +2,7 @@ import { q, one } from "./db";
 import { alpaca } from "./alpaca";
 import { latestPrices } from "./market";
 import { env } from "./env";
+import { sectorOf } from "./news";
 
 /** Everything the three dashboards show, read in one go. Each part fails on its own. */
 const n = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
@@ -44,6 +45,16 @@ export async function loadDashboard() {
     };
   });
   const closed = trades.filter((t) => t.status === "closed");
+
+  // Industry of every traded stock (for the family preferences). Cached in company_info; missing ones are looked up once at the SEC.
+  const syms = [...new Set([...trades.map((t) => String(t.symbol)), ...positions.map((p) => p.symbol)])];
+  const sectors: Record<string, { desc: string | null; name: string | null }> = {};
+  for (const r of await safe(q<{ symbol: string; sic_desc: string | null; name: string | null }>(`SELECT symbol, sic_desc, name FROM company_info WHERE symbol = ANY($1::text[])`, [syms]), [], "sectors"))
+    sectors[r.symbol] = { desc: r.sic_desc, name: r.name };
+  const missing = syms.filter((x) => !sectors[x]?.desc).slice(0, 12);
+  await Promise.all(missing.map(async (x) => {
+    try { const desc = await sectorOf(x); sectors[x] = { desc, name: sectors[x]?.name ?? null }; } catch { sectors[x] = sectors[x] ?? { desc: null, name: null }; }
+  }));
   const wins = closed.filter((t) => t.outcome === "win").length;
   const losses = closed.filter((t) => t.outcome === "loss").length;
   const realised = closed.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0);
@@ -87,7 +98,7 @@ export async function loadDashboard() {
     asOf: new Date().toISOString(), dryRun: env.dryRun, accountNumber: acct?.account_number ?? null,
     equity, cash, startEquity, portfolioPct, spyPct, dayPct, cashPct: (cash / equity) * 100,
     holdings, trades, closed, wins, losses, realised, completedTarget: 20,
-    rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows, lastTickAgeMin, contacts, errors: [...errors],
+    rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows, lastTickAgeMin, contacts, sectors, errors: [...errors],
   };
 }
 export type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;

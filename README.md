@@ -44,6 +44,22 @@ Every 5 minutes during US market hours (8:00 pm to 2:30 am IST), one scheduled r
 
 **Evening report.** It is emailed every trading day at 7:30 pm IST (Karthik can change the time). It covers the portfolio against SPY, trades with their reasons and news links, holdings, rule changes and running cost.
 
+
+## The 14 families
+
+The brief says Anchorline manages the savings of 14 families, but gives no names, amounts or preferences. So `lib/families.ts` defines 14 **illustrative (fictional) profiles**, and the dashboard labels them as such. Each family has:
+- a risk appetite (very conservative to aggressive);
+- a goal and a time horizon;
+- the amount it committed to the $100,000 pilot (bolder families committed more);
+- a loss limit;
+- what it won't invest in (for example biotech, defence, oil and gas, mining, crypto-linked companies, or stocks under a set price).
+
+**How trades are split.** There is one paper account, so the system doesn't trade separately per family.
+- Each trade is split between the families whose preferences allow it, in proportion to the money each committed.
+- No family ever holds more than its own money. If the eligible families are fully invested, the rest goes to the others, and this is flagged on the page.
+- A stock's industry comes from its SEC record.
+- The family figures always add up to the account. The /family page shows this check.
+
 ## Karthik's emails (rule changes)
 
 The system mailbox is opened **read-only** (IMAP EXAMINE), so nothing is ever marked as read.
@@ -120,7 +136,6 @@ See `.env.example`. Never put real values in the repo.
 | `JOB_SECRET` | Long random string. cron-job.org sends it as `Authorization: Bearer …` |
 | `CRONJOB_API_KEY` | Only needed to create the cron jobs (`cron_setup`) |
 | `DRY_RUN` | `true` runs everything except sending orders |
-| `FAMILY_SHARES` | Optional. 14 comma-separated `Name:weight` entries to name the families and set their shares. If not set, each family owns an equal 1/14 share (the assumption, since the brief gives no amounts). |
 
 ## Admin actions
 
