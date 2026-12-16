@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   liveSells: [] as { id: string; symbol: string; side: string; type: string; status: string; qty: string; filled_qty: string; legs: null }[],
   cancelWorks: false,
   submitted: [] as string[],
+  full: [] as Record<string, unknown>[],
 }));
 
 vi.mock("../lib/env", async (orig) => {
@@ -21,18 +22,20 @@ vi.mock("../lib/alpaca", async (orig) => {
       orderByClientId: vi.fn(async (id: string) => state.ordersById.get(id) ?? null),
       orders: vi.fn(async () => state.liveSells),
       cancelOrder: vi.fn(async (id: string) => { if (state.cancelWorks) state.liveSells = state.liveSells.filter((o) => o.id !== id); else throw new Error("cancel refused"); }),
-      submitOrder: vi.fn(async (o: { client_order_id: string }) => { state.submitted.push(o.client_order_id); state.ordersById.set(o.client_order_id, { status: "accepted", client_order_id: o.client_order_id }); return o; }),
+      submitOrder: vi.fn(async (o: { client_order_id: string }) => { state.submitted.push(o.client_order_id); state.full.push(o); state.ordersById.set(o.client_order_id, { status: "accepted", client_order_id: o.client_order_id }); return o; }),
     },
   };
 });
 
-import { exitPosition, pickExitClientId, runExits } from "../lib/engine";
+import { exitPosition, pickExitClientId, runExits, runTrims, tradePnl } from "../lib/engine";
+import { DEFAULT_RULES } from "../lib/rules";
 
 beforeEach(() => {
   state.ordersById.clear();
   state.liveSells = [{ id: "leg1", symbol: "BA", side: "sell", type: "stop", status: "held", qty: "39", filled_qty: "0", legs: null }];
   state.cancelWorks = false;
   state.submitted = [];
+  state.full = [];
 });
 
 describe("exit retries", () => {
@@ -65,6 +68,9 @@ describe("exit retries", () => {
       state.ordersById.set("x", { status, client_order_id: "x" });
       expect(await pickExitClientId("x")).toEqual({ id: "x", alreadySent: true });
     }
+    state.ordersById.set("2026-12-16-BA-sell-7", { status: "filled", client_order_id: "2026-12-16-BA-sell-7" });
+    expect(await exitPosition({ symbol: "BA", qty: 39, reason: "time", tradeId: 7, tradeDate: "2026-12-16", log: [] })).toBe("already_sent");
+    expect(state.submitted).toEqual([]);
     for (const status of ["canceled", "expired", "rejected"]) {
       state.ordersById.set("y", { status, client_order_id: "y" });
       expect(await pickExitClientId("y")).toEqual({ id: "y-r1", alreadySent: false });
@@ -83,4 +89,32 @@ describe("exit retries", () => {
     expect(state.submitted).toHaveLength(1);
     vi.useRealTimers();
   });
+});
+
+describe("trims", () => {
+  it("after a partial trim, the remaining shares get a new stop and target in the same run", async () => {
+    vi.useFakeTimers();
+    state.cancelWorks = true;
+    const book: any = { positions: [{ symbol: "BA", qty: "60", side: "long", current_price: "200", avg_entry_price: "190" }], openOrders: [], certain: true };
+    const log: string[] = [];
+    const p = runTrims({ rules: DEFAULT_RULES, book, equity: 100000, now: new Date("2026-12-16T16:00:00Z"), log });
+    await vi.runAllTimersAsync(); await p;
+    vi.useRealTimers();
+    // 60 x $200 = 12% of $100k; trimmed back to 9% = 45 shares, so 15 sold
+    expect(state.full[0]).toMatchObject({ symbol: "BA", qty: "15", side: "sell", type: "market" });
+    expect(state.full[1]).toMatchObject({ symbol: "BA", qty: "45", side: "sell", order_class: "oco",
+      stop_loss: { stop_price: String(Math.round(190 * (1 - DEFAULT_RULES.stop_loss_pct / 100) * 100) / 100) } });
+    expect(log.join("\n")).toMatch(/stop and target put back on the remaining 45 shares/);
+  });
+});
+
+describe("trade P&L over every sale", () => {
+  it("counts the trimmed shares at their own price, not the last sale price times the remainder", () => {
+    // bought 60 at $100; trimmed 15 at $110; the other 45 stopped out at $97
+    const r = tradePnl(100, [{ qty: 15, price: 110 }, { qty: 45, price: 97 }])!;
+    expect(r.pnl).toBe(15 * 10 + 45 * -3);                       // +150 - 135 = +15
+    expect(r.avgSell).toBeCloseTo((15 * 110 + 45 * 97) / 60, 4);
+    expect(r.pnlPct).toBeCloseTo((r.avgSell / 100 - 1) * 100, 6);
+  });
+  it("no sales -> no P&L", () => { expect(tradePnl(100, [])).toBeNull(); });
 });

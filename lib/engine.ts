@@ -99,6 +99,16 @@ export async function eventMultMap(): Promise<Record<string, number>> {
 
 // =============================== RECONCILE ===============================
 
+/** P&L of a closed trade over every sale (trims + final sale): realised $ on the shares actually sold, and the average sale price. */
+export function tradePnl(buyPrice: number, sells: { qty: number; price: number }[]): { pnl: number; pnlPct: number; avgSell: number } | null {
+  const fills = sells.filter((s) => s.qty > 0 && s.price > 0);
+  const qty = fills.reduce((a, s) => a + s.qty, 0);
+  if (!qty || !(buyPrice > 0)) return null;
+  const proceeds = fills.reduce((a, s) => a + s.qty * s.price, 0);
+  const avgSell = proceeds / qty;
+  return { pnl: Math.round((proceeds - buyPrice * qty) * 100) / 100, pnlPct: (avgSell / buyPrice - 1) * 100, avgSell: Math.round(avgSell * 10000) / 10000 };
+}
+
 export interface Book { positions: Position[]; openOrders: Order[]; certain: boolean; }
 
 /** Alpaca is the truth. Sync every trade we track; report whether state is certain. */
@@ -160,12 +170,14 @@ export async function reconcile(args: { rules: Rules; sessions: Session[]; now: 
           const last = sells.sort((a, b) => new Date(b.filled_at!).getTime() - new Date(a.filled_at!).getTime())[0];
           let reason = t.sell_reason;
           if (!reason && last) reason = last.type === "limit" ? "target" : /stop/.test(last.type) ? "stop" : "time";
-          const sellPrice = last ? num(last.filled_avg_price) : null;
-          const pnl = sellPrice && t.buy_price ? (sellPrice - num(t.buy_price)) * num(t.qty_filled) : null;
-          const pnlPct = sellPrice && t.buy_price ? (sellPrice / num(t.buy_price) - 1) * 100 : null;
+          const res = t.buy_price ? tradePnl(num(t.buy_price), sells.map((o) => ({ qty: num(o.filled_qty), price: num(o.filled_avg_price) }))) : null;
+          const sellPrice = res?.avgSell ?? (last ? num(last.filled_avg_price) : null);
+          const pnl = res?.pnl ?? null;
+          const pnlPct = res?.pnlPct ?? null;
           await q(`UPDATE trades SET status='closed', sell_price=$2, sell_time=$3, sell_reason=$4, pnl_usd=$5, pnl_pct=$6, updated_at=now() WHERE id=$1`,
             [t.id, sellPrice, last?.filled_at ?? now.toISOString(), reason ?? "unknown", pnl, pnlPct]);
-        } else if (num(pos.qty) !== num(t.qty_filled) && t.status === "open") {
+        } else if (num(pos.qty) > num(t.qty_filled) && t.status === "open") {
+          // more shares filled later; a smaller position (after a trim) keeps qty_filled = shares bought, for the P&L
           await q(`UPDATE trades SET qty_filled=$2, updated_at=now() WHERE id=$1`, [t.id, num(pos.qty)]);
         }
       }
@@ -231,28 +243,36 @@ export async function ensureProtection(args: { rules: Rules; book: Book; log: st
     if (stopQty >= qty || marketSellOpen) continue;
     const avg = num(p.avg_entry_price);
     const cur = num(p.current_price);
-    const stop = Math.round(avg * (1 - rules.stop_loss_pct / 100) * 100) / 100;
-    const target = Math.round(avg * (1 + rules.take_profit_pct / 100) * 100) / 100;
     log.push(`protect ${p.symbol}: stop covers ${stopQty}/${qty}`);
     if (env.dryRun) continue;
     for (const o of sells) await alpaca.cancelOrder(o.id).catch(() => {});
     if (!(await waitNoOpenSells(p.symbol))) { log.push(`protect ${p.symbol}: existing sell orders not yet cancelled, retry next run`); continue; }
-    try {
-      if (cur > 0 && cur <= stop) {
-        await alpaca.submitOrder({ symbol: p.symbol, qty: String(qty), side: "sell", type: "market", time_in_force: "day", client_order_id: `${p.symbol}-stopout-${Date.now()}` });
-        await q(`UPDATE trades SET status='closing', sell_reason=COALESCE(sell_reason,'stop') WHERE symbol=$1 AND status='open'`, [p.symbol]);
-      } else {
-        await alpaca.submitOrder({
-          symbol: p.symbol, qty: String(Math.floor(qty)), side: "sell", type: "limit", time_in_force: "gtc", order_class: "oco",
-          take_profit: { limit_price: String(Math.max(target, Math.round((cur + 0.05) * 100) / 100)) }, stop_loss: { stop_price: String(stop) },
-          client_order_id: `${p.symbol}-oco-${Date.now()}`,
-        });
-      }
-    } catch (e) {
-      // Alpaca refuses when the shares are already reserved by a sell order: that order is the protection. Not a failure.
-      if (!isQtyHeld(e)) throw e;
-      log.push(`protect ${p.symbol}: shares already reserved by an existing sell order at Alpaca, left as is`);
+    await submitProtection({ symbol: p.symbol, qty, avg, cur, rules, log });
+  }
+}
+
+/** Stop-loss + profit target (one OCO order) on `qty` shares, priced off the average entry; sells at market if already below the stop. */
+async function submitProtection(args: { symbol: string; qty: number; avg: number; cur: number; rules: Rules; log: string[] }): Promise<void> {
+  const { symbol, avg, cur, rules, log } = args;
+  const qty = Math.floor(args.qty);
+  if (qty <= 0) return;
+  const stop = Math.round(avg * (1 - rules.stop_loss_pct / 100) * 100) / 100;
+  const target = Math.round(avg * (1 + rules.take_profit_pct / 100) * 100) / 100;
+  try {
+    if (cur > 0 && cur <= stop) {
+      await alpaca.submitOrder({ symbol, qty: String(qty), side: "sell", type: "market", time_in_force: "day", client_order_id: `${symbol}-stopout-${Date.now()}` });
+      await q(`UPDATE trades SET status='closing', sell_reason=COALESCE(sell_reason,'stop') WHERE symbol=$1 AND status='open'`, [symbol]);
+    } else {
+      await alpaca.submitOrder({
+        symbol, qty: String(qty), side: "sell", type: "limit", time_in_force: "gtc", order_class: "oco",
+        take_profit: { limit_price: String(Math.max(target, Math.round((cur + 0.05) * 100) / 100)) }, stop_loss: { stop_price: String(stop) },
+        client_order_id: `${symbol}-oco-${Date.now()}`,
+      });
     }
+  } catch (e) {
+    // Alpaca refuses when the shares are already reserved by a sell order: that order is the protection. Not a failure.
+    if (!isQtyHeld(e)) throw e;
+    log.push(`protect ${symbol}: shares already reserved by an existing sell order at Alpaca, left as is`);
   }
 }
 
@@ -285,13 +305,13 @@ export async function pickExitClientId(base: string): Promise<{ id: string; alre
   return { id: `${base}-r${Date.now()}`, alreadySent: false };
 }
 
-export async function exitPosition(args: { symbol: string; qty: number; reason: string; tradeId: number | null; tradeDate: string; log: string[] }): Promise<boolean> {
+export async function exitPosition(args: { symbol: string; qty: number; reason: string; tradeId: number | null; tradeDate: string; log: string[] }): Promise<boolean | "already_sent"> {
   const { symbol, qty, reason, tradeId, tradeDate, log } = args;
   if (qty <= 0) return false;
   if (env.dryRun) { log.push(`DRY_RUN: would sell ${qty} ${symbol} (${reason})`); return true; }
   const picked = await pickExitClientId(exitClientId(tradeDate, symbol, tradeId ?? 0, reason === "trim" ? "trim" : "sell"));
   const clientId = picked.id;
-  if (picked.alreadySent) { log.push(`sell ${symbol} already sent`); return true; }
+  if (picked.alreadySent) { log.push(`sell ${symbol} already sent`); return "already_sent"; }
   for (const o of await liveSells(symbol)) await alpaca.cancelOrder(o.id).catch(() => {});
   if (!(await waitNoOpenSells(symbol))) { log.push(`sell ${symbol}: legs not confirmed cancelled, retry next run`); return false; }
   try {
@@ -354,8 +374,17 @@ export async function runTrims(args: { rules: Rules; book: Book; equity: number;
     const qty = trimQty({ qty: num(p.qty), price: num(p.current_price), equity, rules });
     if (qty > 0) {
       const t = await one<TradeRow>(`SELECT * FROM trades WHERE symbol=$1 AND status='open'`, [p.symbol]);
-      await exitPosition({ symbol: p.symbol, qty, reason: "trim", tradeId: null, tradeDate: dateIn(now, ET), log });
+      const sent = await exitPosition({ symbol: p.symbol, qty, reason: "trim", tradeId: null, tradeDate: dateIn(now, ET), log });
+      if (sent !== true) continue;                                      // not sent, or this trim already went out earlier
       if (t) await q(`UPDATE trades SET note = COALESCE(note,'') || $2 WHERE id=$1`, [t.id, ` trimmed ${qty};`]);
+      // The trim cancelled the stop and target. Put them back on the shares that remain, in this same run.
+      const rest = Math.floor(num(p.qty)) - qty;
+      if (rest > 0 && !env.dryRun) {
+        try {
+          await submitProtection({ symbol: p.symbol, qty: rest, avg: num(p.avg_entry_price), cur: num(p.current_price), rules, log });
+          log.push(`trim ${p.symbol}: stop and target put back on the remaining ${rest} shares`);
+        } catch (e) { log.push(`trim ${p.symbol}: re-protect failed, next run retries: ${(e as Error).message.slice(0, 120)}`); }
+      }
     }
   }
 }

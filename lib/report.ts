@@ -50,6 +50,8 @@ export async function buildReportData(args: { rules: Rules; rulesVersion: number
     `SELECT symbol, pnl_usd, pnl_pct, sell_reason FROM trades WHERE status='closed' AND sell_time > $1 ORDER BY sell_time`, [sinceT]);
   const open = await q<{ symbol: string; qty_filled: number; buy_price: string; buy_day: string | null; exit_by: string | null }>(
     `SELECT symbol, qty_filled, buy_price, buy_day::text, exit_by::text FROM trades WHERE status IN ('open','closing') ORDER BY buy_time`);
+  // Shares held now (after any trim), from the broker; falls back to shares bought.
+  const held = await alpaca.positions().then((ps) => new Map(ps.map((p) => [p.symbol, num(p.qty)]))).catch(() => new Map<string, number>());
   // "Sell by" under the rules in force now (not the date stored when the order filled).
   const sessions = await getSessions(now).catch(() => []);
   const sellBy = (o: { buy_day: string | null; exit_by: string | null }) =>
@@ -85,7 +87,7 @@ export async function buildReportData(args: { rules: Rules; rulesVersion: number
     bought: bought.map((b) => ({ symbol: b.symbol, shares: b.qty_filled || b.qty_planned, price: num(b.buy_price ?? b.limit_price), why: b.reason,
       href: newsHref(b.news_url, b.headline, b.link_ok), dryRun: b.status === "dry_run" })),
     sold: sold.map((s) => ({ symbol: s.symbol, pnlUsd: num(s.pnl_usd), pnlPct: num(s.pnl_pct), reason: s.sell_reason })),
-    open: open.map((o) => ({ symbol: o.symbol, shares: o.qty_filled, pnlPct: prices[o.symbol] ? (prices[o.symbol] / num(o.buy_price) - 1) * 100 : null, sellBy: sellBy(o) })),
+    open: open.map((o) => ({ symbol: o.symbol, shares: held.get(o.symbol) ?? o.qty_filled, pnlPct: prices[o.symbol] ? (prices[o.symbol] / num(o.buy_price) - 1) * 100 : null, sellBy: sellBy(o) })),
     rulesVersion, ruleChanges: rulesChanged.map((r) => ({ version: r.version, summary: r.summary })),
     emails: emails.map((e) => ({ from: e.from_addr, subject: e.subject, action: e.action_taken ?? "" })),
     learned: [...learnedNet.values()].filter((l) => Math.abs(l.newValue - l.oldValue) >= 0.005),
