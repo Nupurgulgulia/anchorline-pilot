@@ -65,6 +65,14 @@ describe("family views from the pooled portfolio", () => {
     ],
   };
   const { views } = familyViews(pool, sellReasonText);
+  it("a family's skipped trades show only the stock and why, never how it did for other families", () => {
+    const withSkips = views.filter((v) => v.skipped.length);
+    expect(withSkips.length).toBeGreaterThan(0);
+    for (const v of withSkips) {
+      for (const s of v.skipped) expect(Object.keys(s).sort()).toEqual(["reason", "symbol"]);
+      expect(JSON.stringify(v.skipped)).not.toMatch(/-3\.27|-2\.98|families that held/);
+    }
+  });
   const byId = (id: number) => views.find((v) => v.family.id === id)!;
   it("adds up to the pool", () => {
     expect(views.reduce((a, v) => a + v.invested, 0)).toBeCloseTo(5_550, 6);

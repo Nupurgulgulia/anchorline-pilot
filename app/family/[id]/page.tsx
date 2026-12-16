@@ -18,7 +18,7 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
   const plain = [
     ...v.bought.map((b) => ({ when: b.date, text: `Bought ${b.shares} shares of ${b.symbol} at ${money(b.price, 2)} for ${money(b.amount, 2)}, because: ${b.why}` })),
     ...v.sold.map((s) => ({ when: s.date, text: `Sold ${s.shares} shares of ${s.symbol} at ${money(s.price, 2)} for ${money(s.amount, 2)}: ${s.pnl >= 0 ? "a gain" : "a loss"} of ${money(Math.abs(s.pnl), 2)} (${s.why}).` })),
-    ...v.skipped.map((s) => ({ when: "", text: `Did not buy ${s.symbol}: your family avoids ${s.reason} (${s.outcome}).` })),
+    ...v.skipped.map((s) => ({ when: "", text: `Did not buy ${s.symbol}: your family avoids ${s.reason}.` })),
   ].sort((a, b) => b.when.localeCompare(a.when)).slice(0, 14);
 
   return (
@@ -59,7 +59,7 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
             ? <>Your biggest loss is <b style={{ color: tone(v.biggestLoss.amount) }}>{money(v.biggestLoss.amount, 2)}</b> on {v.biggestLoss.symbol} ({v.biggestLoss.open ? "still held, so this can still change" : "already sold"}).
               {" "}Total losses: {money([...v.sold.filter((s) => s.pnl < 0).map((s) => s.pnl), ...v.holdings.filter((h) => h.pnl < 0).map((h) => h.pnl)].reduce((a, x) => a + x, 0), 2)}.</>
             : <>No losses so far.</>}
-          {" "}<LimitLine v={v} />. A single stock is sold automatically if it falls about 3%.
+          {" "}<LimitLine v={v} />. A single stock is sold automatically if it falls to its stop-loss, set 3% below the order price (usually 1.5–3% below the price paid).
         </div>
       </Section>
       </div>
@@ -93,9 +93,9 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
       </Section>
 
       <div className="cols-2" style={{ marginBottom: 14 }}>
-      <Section title="Trades your family skipped" note="Bought for other families, but not for yours, because of your preferences.">
-        <Table head={["Stock", "Why skipped", "How it did"]} empty="None: every trade so far matched your preferences."
-          rows={v.skipped.map((s) => [<b key="s">{s.symbol}</b>, `you avoid ${s.reason}`, s.outcome])} />
+      <Section title="Trades your family skipped" note="Stocks the pilot bought that were kept out of your portfolio because of your preferences.">
+        <Table head={["Stock", "Why it was skipped"]} empty="None: every trade so far matched your preferences."
+          rows={v.skipped.map((s) => [<b key="s">{s.symbol}</b>, `you avoid ${s.reason}`])} />
       </Section>
       <Section title="Recent activity in plain words">
         {plain.length ? <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>{plain.map((p, i) => <li key={i}>{p.when ? <span style={{ color: "var(--faint)" }}>{p.when} · </span> : null}{p.text}</li>)}</ul>

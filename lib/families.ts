@@ -117,7 +117,7 @@ export interface FamilyView {
   holdings: { symbol: string; shares: number; value: number; pnl: number; pnlPct: number; boughtAt: number; buyDay: string | null; sellBy: string | null; why: string | null; url: string | null; sector: string | null; overflow: boolean }[];
   bought: { date: string; symbol: string; shares: number; price: number; amount: number; why: string; url: string | null; status: string }[];
   sold: { date: string; symbol: string; shares: number; price: number; amount: number; pnl: number; pnlPct: number; why: string }[];
-  skipped: { symbol: string; reason: string; outcome: string }[];
+  skipped: { symbol: string; reason: string }[];   // no result: that would be another family's number
   biggestLoss: { symbol: string; amount: number; open: boolean } | null;
 }
 
@@ -161,11 +161,11 @@ export function familyViews(
       .map(({ t, s }) => ({ date: String(t.sell_time ?? "").slice(0, 10), symbol: String(t.symbol), shares: r2(n(t.qty_filled) * s), price: n(t.sell_price),
         amount: n(t.qty_filled) * n(t.sell_price) * s, pnl: n(t.pnl_usd) * s, pnlPct: n(t.pnl_pct), why: sellReason((t.sell_reason as string) ?? null) }))
       .sort((a, b) => b.date.localeCompare(a.date));
+    // Only the fact that it was skipped and why. How it did belongs to the families that held it, so it is not shown here.
     const skipped = filled.map((t) => {
       const reason = whyExcluded(f, catsOf(String(t.symbol)), n(t.buy_price));
-      const pnl = t.status === "closed" ? n(t.pnl_pct) : (pool.holdings.find((h) => h.symbol === t.symbol)?.pnlPct ?? null);
-      return reason ? { symbol: String(t.symbol), reason, outcome: pnl === null ? "–" : `${pnl >= 0 ? "+" : ""}${Number(pnl).toFixed(2)}% for families that held it` } : null;
-    }).filter((x): x is { symbol: string; reason: string; outcome: string } => !!x);
+      return reason ? { symbol: String(t.symbol), reason } : null;
+    }).filter((x): x is { symbol: string; reason: string } => !!x);
     const realised = sold.reduce((a, t) => a + t.pnl, 0);
     const unrealised = holdings.reduce((a, h) => a + h.pnl, 0);
     const invested = holdings.reduce((a, h) => a + h.value, 0);
