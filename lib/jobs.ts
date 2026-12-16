@@ -77,17 +77,20 @@ export async function runTick(now = new Date()): Promise<string> {
         }
         if (now >= m.exitAt && !(await dailyTaskDone(today, "exits_morning"))) {
           const r = await step("exits_morning", log, () => runExits({ rules, sessions, book, slot: "morning", now, log }));
-          if (r.ok) await claimDailyTask(today, "exits_morning");
+          await claimDailyTask(today, "exits_morning_tried");
+          if (r.ok && r.value) await claimDailyTask(today, "exits_morning");   // only when every exit went out; otherwise retried next run
         }
         if (now >= m.sameDayExitAt && !(await dailyTaskDone(today, "exits_late"))) {
           const r = await step("exits_late", log, () => runExits({ rules, sessions, book, slot: "late", now, log }));
-          if (r.ok) await claimDailyTask(today, "exits_late");
+          if (r.ok && r.value) await claimDailyTask(today, "exits_late");   // only when every exit went out; otherwise retried next run
         }
         await step("bad_news_exits", log, () => runBadNewsExits({ book, now, log }));
         const acct = await step("account", log, () => alpaca.account());
         if (acct.ok) await step("trims", log, () => runTrims({ rules, book, equity: Number(acct.value.equity), now, log }));
         // new buys only after today's time exits are done (frees slots), and only if everything above was certain
-        if (await dailyTaskDone(today, "exits_morning")) {
+        // Buys wait until the morning exits have run at least once (frees slots). A stuck exit is retried every run
+        // but does not block buying all day: its stop-loss is still at the broker.
+        if (await dailyTaskDone(today, "exits_morning_tried")) {
           const fresh = await step("reconcile2", log, () => reconcile({ rules, sessions, now, log }));
           if (fresh.ok) await step("entries", log, () => runEntries({ rules, rulesVersion, sessions, book: fresh.value, now, aiHealthy: aiHealthy === true, deadline, log }));
         }

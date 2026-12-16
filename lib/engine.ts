@@ -266,12 +266,30 @@ async function waitNoOpenSells(symbol: string): Promise<boolean> {
  * Sell a position: cancel its bracket legs, CONFIRM they are gone, then sell at market.
  * If the legs cannot be confirmed cancelled, nothing is sold this run (the stop stays in place).
  */
+/** An order with one of these statuses has really gone out (or filled); anything else (rejected, cancelled, expired) has not. */
+export const SENT_STATUSES = new Set([...LIVE_STATUSES, "filled", "done_for_day"]);
+
+/**
+ * Pick the client id for an exit. The first id is fixed (so a retry never double-sells), but an earlier order with that id
+ * that was rejected, cancelled or expired does not count as sent: then the next free suffix (-r1, -r2, ...) is used.
+ */
+export async function pickExitClientId(base: string): Promise<{ id: string; alreadySent: boolean }> {
+  for (let i = 0; i < 8; i++) {
+    const id = i ? `${base}-r${i}` : base;
+    const o = await alpaca.orderByClientId(id);
+    if (!o) return { id, alreadySent: false };
+    if (SENT_STATUSES.has(o.status)) return { id, alreadySent: true };
+  }
+  return { id: `${base}-r${Date.now()}`, alreadySent: false };
+}
+
 export async function exitPosition(args: { symbol: string; qty: number; reason: string; tradeId: number | null; tradeDate: string; log: string[] }): Promise<boolean> {
   const { symbol, qty, reason, tradeId, tradeDate, log } = args;
   if (qty <= 0) return false;
   if (env.dryRun) { log.push(`DRY_RUN: would sell ${qty} ${symbol} (${reason})`); return true; }
-  const clientId = exitClientId(tradeDate, symbol, tradeId ?? 0, reason === "trim" ? "trim" : "sell");
-  if (await alpaca.orderByClientId(clientId)) { log.push(`sell ${symbol} already sent`); return true; }
+  const picked = await pickExitClientId(exitClientId(tradeDate, symbol, tradeId ?? 0, reason === "trim" ? "trim" : "sell"));
+  const clientId = picked.id;
+  if (picked.alreadySent) { log.push(`sell ${symbol} already sent`); return true; }
   for (const o of await liveSells(symbol)) await alpaca.cancelOrder(o.id).catch(() => {});
   if (!(await waitNoOpenSells(symbol))) { log.push(`sell ${symbol}: legs not confirmed cancelled, retry next run`); return false; }
   try {
@@ -286,11 +304,13 @@ export async function exitPosition(args: { symbol: string; qty: number; reason: 
 
 // =============================== EXITS ===============================
 
-export async function runExits(args: { rules: Rules; sessions: Session[]; book: Book; slot: "morning" | "late"; now: Date; log: string[] }) {
+/** Time exits. Returns true only if every exit that was due went out; the caller marks the slot done only then, so failures are retried next run. */
+export async function runExits(args: { rules: Rules; sessions: Session[]; book: Book; slot: "morning" | "late"; now: Date; log: string[] }): Promise<boolean> {
   const { rules, sessions, book, slot, now, log } = args;
   const today = dateIn(now, ET);
   const open = await q<TradeRow>(`SELECT * FROM trades WHERE status='open'`);
   const bySym = new Map(open.map((t) => [t.symbol, t]));
+  let allOk = true;
   for (const p of book.positions) {
     const t = bySym.get(p.symbol);
     const buyDay = t?.buy_day ?? null;
@@ -301,10 +321,12 @@ export async function runExits(args: { rules: Rules; sessions: Session[]; book: 
       : ({ exit: true, reason: "max_hold" } as const);         // a position we do not recognise is never held overnight unmanaged
     if (d.exit) {
       try {
-        await exitPosition({ symbol: p.symbol, qty: num(p.qty), reason: buyDay ? d.reason : "system_fault", tradeId: t?.id ?? null, tradeDate: today, log });
-      } catch (e) { log.push(`exit ${p.symbol} failed: ${(e as Error).message.slice(0, 120)}`); }
+        const sent = await exitPosition({ symbol: p.symbol, qty: num(p.qty), reason: buyDay ? d.reason : "system_fault", tradeId: t?.id ?? null, tradeDate: today, log });
+        if (!sent) { allOk = false; log.push(`exit ${p.symbol} not sent this run; will retry`); }
+      } catch (e) { allOk = false; log.push(`exit ${p.symbol} failed: ${(e as Error).message.slice(0, 120)}`); }
     }
   }
+  return allOk;
 }
 
 /** Clearly bad news on a held stock -> exit now. */
