@@ -11,6 +11,7 @@
  * Every trade is split between the eligible families in proportion to their capital, never above
  * what a family has: if eligible families are full, the rest is shared by the others (and flagged).
  */
+import { dayStr } from "./time";
 
 export type Category = "biotech_pharma" | "defense" | "oil_gas" | "mining" | "alcohol_tobacco_gambling" | "crypto";
 export const CATEGORY_LABEL: Record<Category, string> = {
@@ -154,7 +155,7 @@ export function familyViews(
     }).filter((h) => h.shares > 0 || h.value > 0.005);
     const bought = [...open.map((t) => ({ t, s: fracOpen(String(t.symbol))[i] })), ...closed.map((t) => ({ t, s: fracClosed(t)[i] }))]
       .filter((x) => x.s > 0)
-      .map(({ t, s }) => ({ date: String(t.buy_day ?? t.trade_date ?? ""), symbol: String(t.symbol), shares: r2(n(t.qty_filled) * s), price: n(t.buy_price),
+      .map(({ t, s }) => ({ date: dayStr(t.buy_day ?? t.trade_date) ?? "", symbol: String(t.symbol), shares: r2(n(t.qty_filled) * s), price: n(t.buy_price),
         amount: n(t.qty_filled) * n(t.buy_price) * s, why: String(t.reason ?? ""), url: (t.news_url as string) ?? null, status: String(t.status) }))
       .sort((a, b) => b.date.localeCompare(a.date));
     const sold = closed.map((t) => ({ t, s: fracClosed(t)[i] })).filter((x) => x.s > 0)

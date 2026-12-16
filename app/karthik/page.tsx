@@ -1,5 +1,5 @@
 import { loadDashboard } from "@/lib/dashboard";
-import { Page, Stats, Section, Table, Tabs, Fold, NewsLink, ValueChart, money, pct, ist, tone, tickerFrom } from "../ui";
+import { Page, Stats, Section, Table, Tabs, Fold, NewsLink, ValueChart, Clamp, day, money, pct, ist, tone, tickerFrom } from "../ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Anchorline pilot · Karthik" };
@@ -69,14 +69,14 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
           <Section title={`Holdings now · ${d.holdings.length}`} note="Each has a stop-loss and take-profit order sitting at the broker. The stop is set 3% below the order price; the fill is often a little lower, so the stop below the price paid is usually 1.5–3%. Click the reason to open the news story.">
             <Table head={["Stock", "Shares", "Bought at", "Now", "Value", "P&L", "Stop", "Target", "Sell by", "Why we bought"]} empty="No positions right now."
               rows={d.holdings.map((h) => [<b key="s">{h.symbol}</b>, h.qty, money(h.avg, 2), money(h.price, 2), money(h.value),
-                <span key="p" style={{ color: tone(h.pnl) }}>{money(h.pnl)} ({pct(h.pnlPct)})</span>, money(h.stop, 2), money(h.target, 2), h.exitBy ?? "–",
-                <NewsLink key="l" url={h.url} headline={h.headline} linkOk={h.linkOk}>{(h.reason ?? "–").slice(0, 120)}</NewsLink>])} />
+                <span key="p" style={{ color: tone(h.pnl) }}>{money(h.pnl)} ({pct(h.pnlPct)})</span>, money(h.stop, 2), money(h.target, 2), day(h.exitBy),
+                <NewsLink key="l" url={h.url} headline={h.headline} linkOk={h.linkOk}><Clamp text={h.reason} /></NewsLink>])} />
           </Section>
 
           {waiting.length ? (
             <Section title={`Orders waiting to fill · ${waiting.length}`}>
               <Table head={["Date", "Stock", "Status", "Shares", "Limit", "Stop", "Target", "Score", "Source"]}
-                rows={waiting.map((t) => [String(t.trade_date), <b key="s">{String(t.symbol)}</b>, String(t.status), String(t.qty_planned),
+                rows={waiting.map((t) => [day(t.trade_date), <b key="s">{String(t.symbol)}</b>, String(t.status), String(t.qty_planned),
                   money(t.limit_price as number, 2), money(t.stop_price as number, 2), money(t.target_price as number, 2), Number(t.score).toFixed(2),
                   `${t.source_key}${t.second_source_key ? " + " + t.second_source_key : ""}`])} />
             </Section>
@@ -84,7 +84,7 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
 
           <Section title={`Closed trades · ${d.closed.length}`} note="Win or loss = beat or trailed SPY by more than 0.25% over the same time.">
             <Table head={["Bought", "Stock", "Buy", "Sell", "P&L", "Stock %", "SPY %", "Vs SPY", "Outcome", "Sold because", "News"]} empty="No closed trades yet."
-              rows={d.closed.map((t) => [String(t.buy_day ?? t.trade_date), <b key="s">{String(t.symbol)}</b>, money(t.buy_price as number, 2), money(t.sell_price as number, 2),
+              rows={d.closed.map((t) => [day(t.buy_day ?? t.trade_date), <b key="s">{String(t.symbol)}</b>, money(t.buy_price as number, 2), money(t.sell_price as number, 2),
                 <span key="p" style={{ color: tone(t.pnl_usd as number) }}>{money(t.pnl_usd as number)}</span>, pct(t.pnl_pct as number), pct(t.spy_return_pct as number),
                 <span key="x" style={{ color: tone(t.excess_pct as number) }}>{pct(t.excess_pct as number)}</span>,
                 <span key="o" className={`chip ${t.outcome === "win" ? "ok" : t.outcome === "loss" ? "bad" : ""}`}>{String(t.outcome ?? "–")}</span>,
@@ -100,7 +100,7 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
             <Table head={["Stock", "Event", "Dir.", "Mat.", "Conf.", "Score", "Status", "Source", "Headline", "Why not bought"]} empty="No stories scored in the last 24 hours."
               rows={d.signals.map((s) => [<b key="s">{String(s.symbol)}</b>, String(s.event_type).replace(/_/g, " "), String(s.direction), String(s.materiality), Number(s.confidence).toFixed(2),
                 Number(s.score).toFixed(2), <span key="st" className={`chip ${s.status === "traded" ? "ok" : ""}`}>{String(s.status)}</span>, String(s.source_key),
-                <NewsLink key="l" url={s.url as string} headline={s.headline as string} linkOk={s.link_ok as boolean | null}>{String(s.headline).slice(0, 90)}</NewsLink>, String(s.reject_reason ?? "").slice(0, 110)])} />
+                <NewsLink key="l" url={s.url as string} headline={s.headline as string} linkOk={s.link_ok as boolean | null}><Clamp text={String(s.headline)} lines={2} /></NewsLink>, <Clamp key="w" text={String(s.reject_reason ?? "")} lines={2} />])} />
           </Section>
 
           <h2 className="h2" style={{ marginTop: 18 }}>What the system learned</h2>
@@ -146,7 +146,7 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
               <Table head={["When (IST)", "Job", "Result", "Summary"]}
                 rows={d.runs.map((x) => [ist(x.started_at as string), String(x.job),
                   <span key="r" className={`chip ${x.success === null ? "warn" : x.success ? "ok" : "bad"}`}>{x.success === null ? "running" : x.success ? "ok" : "failed"}</span>,
-                  String(x.summary ?? "").replace(/\n/g, " · ").slice(0, 140)])} />
+                  <Clamp key="s" text={String(x.summary ?? "").replace(/\n/g, " · ")} lines={2} />])} />
             </Section>
           </div>
         </>

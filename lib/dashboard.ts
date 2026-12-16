@@ -50,7 +50,7 @@ export async function loadDashboard() {
     const t = bySymbolOpen.get(p.symbol);
     return {
       symbol: p.symbol, qty: Number(p.qty), avg: Number(p.avg_entry_price), price: Number(p.current_price), value: Number(p.market_value),
-      pnl: Number(p.unrealized_pl), pnlPct: Number(p.unrealized_plpc) * 100, buyDay: (t?.buy_day as string) ?? null, exitBy: t ? sellBy(t.buy_day, t.exit_by) : null,
+      pnl: Number(p.unrealized_pl), pnlPct: Number(p.unrealized_plpc) * 100, buyDay: dayStr(t?.buy_day), exitBy: t ? sellBy(t.buy_day, t.exit_by) : null,
       reason: (t?.reason as string) ?? null, url: (t?.news_url as string) ?? null, headline: (t?.headline as string) ?? null, linkOk: (t?.link_ok as boolean | null) ?? null, stop: (t?.stop_price as number) ?? null, target: (t?.target_price as number) ?? null,
     };
   });

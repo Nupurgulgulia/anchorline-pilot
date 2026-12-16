@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { loadDashboard } from "@/lib/dashboard";
 import { familyViews, sellReasonText, CATEGORY_LABEL } from "@/lib/families";
 import { familyForRequest, familyTokens } from "@/lib/familyAccess";
-import { Page, Stats, Section, Table, NewsLink, money, pct, ist, tone } from "../../ui";
+import { Page, Stats, Section, Table, NewsLink, Clamp, day, money, pct, ist, tone } from "../../ui";
 import { RiskBadge, LimitLine } from "../shared";
 
 export const dynamic = "force-dynamic";
@@ -78,19 +78,19 @@ export default async function FamilyPortfolio({ params, searchParams }: { params
       <Section title="Where your money is invested" note="Your slice of each stock the pilot holds. Every stock has an automatic stop-loss at the broker and is sold within 3 trading days.">
         <Table head={["Stock", "Industry", "Your shares", "Bought at", "Worth now", "Gain / loss", "Bought on", "Will be sold by", "Why it was bought"]} empty="Nothing invested right now. All your money is in cash."
           rows={v.holdings.map((h) => [<b key="s">{h.symbol}</b>, h.sector ?? "–", h.shares, money(h.boughtAt, 2), money(h.value, 2),
-            <span key="p" style={{ color: tone(h.pnl) }}>{money(h.pnl, 2)} ({pct(h.pnlPct)})</span>, h.buyDay ?? "–", h.sellBy ?? "–",
-            <span key="l"><NewsLink url={h.url}>{(h.why ?? "–").slice(0, 140)}</NewsLink>{h.overflow ? " (held temporarily: other families were fully invested)" : ""}</span>])} />
+            <span key="p" style={{ color: tone(h.pnl) }}>{money(h.pnl, 2)} ({pct(h.pnlPct)})</span>, day(h.buyDay), day(h.sellBy),
+            <span key="l"><NewsLink url={h.url}><Clamp text={h.why} /></NewsLink>{h.overflow ? " (held temporarily: other families were fully invested)" : ""}</span>])} />
       </Section>
 
       <Section title="What was bought with your funds">
         <Table head={["Date", "Stock", "Your shares", "Price", "Your amount", "Now", "Why"]} empty="Nothing bought for your family yet."
-          rows={v.bought.map((b) => [b.date, <b key="s">{b.symbol}</b>, b.shares, money(b.price, 2), money(b.amount, 2), b.status === "closed" ? "sold" : "held",
-            <NewsLink key="l" url={b.url}>{b.why.slice(0, 140)}</NewsLink>])} />
+          rows={v.bought.map((b) => [day(b.date), <b key="s">{b.symbol}</b>, b.shares, money(b.price, 2), money(b.amount, 2), b.status === "closed" ? "sold" : "held",
+            <NewsLink key="l" url={b.url}><Clamp text={b.why} /></NewsLink>])} />
       </Section>
 
       <Section title="What was sold from your funds">
         <Table head={["Date", "Stock", "Your shares", "Sold at", "You received", "Gain / loss", "Why it was sold"]} empty="Nothing sold yet."
-          rows={v.sold.map((s) => [s.date, <b key="s">{s.symbol}</b>, s.shares, money(s.price, 2), money(s.amount, 2),
+          rows={v.sold.map((s) => [day(s.date), <b key="s">{s.symbol}</b>, s.shares, money(s.price, 2), money(s.amount, 2),
             <span key="p" style={{ color: tone(s.pnl) }}>{money(s.pnl, 2)} ({pct(s.pnlPct)})</span>, s.why])} />
       </Section>
 
@@ -100,7 +100,7 @@ export default async function FamilyPortfolio({ params, searchParams }: { params
           rows={v.skipped.map((s) => [<b key="s">{s.symbol}</b>, `you avoid ${s.reason}`])} />
       </Section>
       <Section title="Recent activity in plain words">
-        {plain.length ? <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>{plain.map((p, i) => <li key={i}>{p.when ? <span style={{ color: "var(--faint)" }}>{p.when} · </span> : null}{p.text}</li>)}</ul>
+        {plain.length ? <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14 }}>{plain.map((p, i) => <li key={i}>{p.when ? <span style={{ color: "var(--faint)" }}>{day(p.when)} · </span> : null}{p.text}</li>)}</ul>
           : <div className="empty">No activity yet.</div>}
       </Section>
       </div>

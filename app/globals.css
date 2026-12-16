@@ -192,3 +192,6 @@ footer.foot { margin-top: 34px; padding-top: 16px; border-top: 1px solid var(--l
 .chip.bad { background: rgba(255,122,122,0.15); color: var(--down); }
 .chip.warn { background: rgba(255,196,107,0.15); color: var(--warn); }
 .callout { background: var(--card); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; color: var(--muted); font-size: 13px; }
+
+/* long text in tables: clamp to a few lines, full text in the tooltip */
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; min-width: 200px; max-width: 440px; }

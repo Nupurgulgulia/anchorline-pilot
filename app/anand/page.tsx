@@ -1,5 +1,6 @@
 import { loadDashboard } from "@/lib/dashboard";
-import { Page, Stats, Section, Table, ValueChart, money, pct, ist, tone, tickerFrom } from "../ui";
+import { Page, Stats, Section, Table, ValueChart, Clamp, day, money, pct, ist, tone, tickerFrom } from "../ui";
+import { bestWorst } from "@/lib/format";
 import { healthLine } from "@/lib/health";
 
 export const dynamic = "force-dynamic";
@@ -12,20 +13,19 @@ export default async function Anand() {
   const decided = d.wins + d.losses;
   const winRate = decided ? (d.wins / decided) * 100 : null;
   const today = d.costByDay[0];
-  const best = [...d.closed].sort((a, b) => Number(b.excess_pct) - Number(a.excess_pct))[0];
-  const worst = [...d.closed].sort((a, b) => Number(a.excess_pct) - Number(b.excess_pct))[0];
+  const bw = bestWorst(d.closed as never[]);
   const rulesVersion = d.rules?.version ?? 1;
   return (
     <Page active="anand" dryRun={d.dryRun} kicker={`Summary for Mr Anand · as of ${ist(d.asOf)} IST`} title="How the pilot is doing"
       subtitle="The whole portfolio at a glance: value, how it compares with the S&P 500, and what has been traded."
       heroStats={[
-        { label: "Portfolio", value: money(d.equity) },
-        { label: "Vs S&P 500", value: beat === null ? "–" : pct(beat), color: tone(beat) },
-        { label: "Win rate", value: winRate === null ? "–" : `${winRate.toFixed(0)}%`, soft: true },
+        { label: "Since start", value: pct(d.portfolioPct), color: tone(d.portfolioPct) },
+        { label: "S&P 500 since start", value: pct(d.spyPct), soft: true },
+        { label: "vs S&P 500", value: beat === null ? "–" : `${beat > 0 ? "+" : ""}${beat.toFixed(2)} pts`, color: tone(beat), soft: true },
       ]}
       ticker={tickerFrom(d)}>
       <Stats four items={[
-        { label: "Since start", value: pct(d.portfolioPct), color: tone(d.portfolioPct), note: `S&P 500 ${pct(d.spyPct)}`, variant: "violet" },
+        { label: "Portfolio value", value: money(d.equity), note: `started with ${money(d.startEquity)}`, variant: "violet" },
         { label: "Completed trades", value: `${d.closed.length} of ${d.completedTarget}`, note: winRate === null ? "no results yet" : `${winRate.toFixed(0)}% beat the market` },
         { label: "Open positions", value: d.holdings.length, note: `cash ${d.cashPct.toFixed(0)}%` },
         { label: "Running cost", variant: "mint", value: money(d.costTotal?.cost ?? 0, 2), note: `today ${money(today?.cost ?? 0, 2)}` },
@@ -46,14 +46,14 @@ export default async function Anand() {
       </Section>
       </div>
       <div className="cols-2">
-      <Section title="Best and worst completed trade (vs S&P 500)">
-        <Table head={["", "Stock", "Result vs SPY", "Why bought"]} empty="No completed trades yet."
-          rows={best ? [["Best", String(best.symbol), pct(best.excess_pct as number), String(best.reason).slice(0, 140)],
-            ...(worst && worst !== best ? [["Worst", String(worst.symbol), pct(worst.excess_pct as number), String(worst.reason).slice(0, 140)]] : [])] : []} />
+      <Section title="Best and worst completed trade" note="Ranked by result against the S&P 500 over the same time. Stock return in %, against the S&P 500 in percentage points (pts).">
+        <Table head={["", "Stock", "Stock return", "vs S&P 500", "Why bought"]} empty="No completed trades yet."
+          rows={bw.map((x) => [x.label, x.symbol, <span key="r" style={{ color: tone(x.returnPct) }}>{pct(x.returnPct)}</span>,
+            <span key="v" style={{ color: tone(x.vsSpyPts) }}>{`${x.vsSpyPts > 0 ? "+" : ""}${x.vsSpyPts.toFixed(2)} pts`}</span>, <Clamp key="w" text={x.why} />])} />
       </Section>
       <Section title="Held now">
         <Table head={["Stock", "Value", "P&L", "Sell by"]} empty="No positions."
-          rows={d.holdings.map((h) => [h.symbol, money(h.value), <span key="p" style={{ color: tone(h.pnl) }}>{pct(h.pnlPct)}</span>, h.exitBy ?? "–"])} />
+          rows={d.holdings.map((h) => [h.symbol, money(h.value), <span key="p" style={{ color: tone(h.pnl) }}>{pct(h.pnlPct)}</span>, day(h.exitBy)])} />
       </Section>
       </div>
     </Page>

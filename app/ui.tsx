@@ -1,5 +1,15 @@
 import type { ReactNode } from "react";
 import { newsHref } from "@/lib/links";
+import { dayLabel } from "@/lib/format";
+
+/** "17 Dec" */
+export const day = dayLabel;
+
+/** Long text: shown in full, clamped by CSS to a few lines; the whole text is in the tooltip. Never cut mid-word in code. */
+export function Clamp({ text, lines = 3 }: { text: string | null | undefined; lines?: number }) {
+  const t = (text ?? "").trim() || "–";
+  return <span className="clamp" style={{ WebkitLineClamp: lines }} title={t}>{t}</span>;
+}
 
 export const money = (v: number | null | undefined, d = 0) =>
   v === null || v === undefined || !Number.isFinite(v) ? "–" : `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
