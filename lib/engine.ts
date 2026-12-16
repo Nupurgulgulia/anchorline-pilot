@@ -1,11 +1,12 @@
 import { alpaca, AlpacaError, type Order, type Position } from "./alpaca";
 import { one, q } from "./db";
 import { env } from "./env";
-import { buyCapToday, sessionMoments, sessionTimes, weekKey, type Session } from "./calendar";
+import { buyCapToday, sessionMoments, sessionTimes, tradingDayNumber, weekKey, type Session } from "./calendar";
 import { checkTrade } from "./checkTrade";
 import { evaluateEntry, isExitSignal, type AiReading } from "./scoring";
 import { entryClientId, exitClientId, planEntry, trimQty } from "./sizing";
-import { exitByDate, timeExitDecision } from "./exitPolicy";
+import { exitByDate, sellByDate, timeExitDecision } from "./exitPolicy";
+import { alertTeam } from "./mail";
 import { averageDailyValue, latestPrices, linkOpens, previousSession, priceAtTime } from "./market";
 import { freshCutoff, sectorOf } from "./news";
 import { prefilterReason, readNewsBatch } from "./reader";
@@ -331,24 +332,49 @@ export async function runExits(args: { rules: Rules; sessions: Session[]; book: 
   const { rules, sessions, book, slot, now, log } = args;
   const today = dateIn(now, ET);
   const open = await q<TradeRow>(`SELECT * FROM trades WHERE status='open'`);
-  const bySym = new Map(open.map((t) => [t.symbol, t]));
+  const decisions = exitDecisions({ rules, sessions, positions: book.positions, openTrades: open, today, slot });
   let allOk = true;
-  for (const p of book.positions) {
+  const lateSold: string[] = [], lateFailed: string[] = [];
+  for (const x of decisions) {
+    if (!x.exit) continue;
+    try {
+      const sent = await exitPosition({ symbol: x.symbol, qty: x.qty, reason: x.reason ?? "time", tradeId: x.tradeId, tradeDate: today, log });
+      if (!sent) { allOk = false; lateFailed.push(x.symbol); log.push(`exit ${x.symbol} not sent this run; will retry`); }
+      else if (sent === true && slot === "late" && x.lastDay) lateSold.push(x.symbol);
+    } catch (e) { allOk = false; lateFailed.push(x.symbol); log.push(`exit ${x.symbol} failed: ${(e as Error).message.slice(0, 120)}`); }
+  }
+  // Safeguard: a position still held on its last allowed day 30 minutes before the close was not sold in the morning.
+  // It has just been sold now; tell the team in plain words. If even this sale failed, say so (retried every run until the close).
+  if (slot === "late" && lateSold.length) {
+    await alertTeam("late_exit", `Anchorline sold ${lateSold.join(", ")} late, before today's close`,
+      `${lateSold.join(", ")} reached the last allowed day of the 3-day rule without being sold in the morning, so the sell was sent 30 minutes before the close.\n\n${log.join("\n")}`).catch(() => {});
+  }
+  if (slot === "late" && lateFailed.length) {
+    await alertTeam("late_exit_failed", `Anchorline could not yet sell ${lateFailed.join(", ")} on the last allowed day`,
+      `The sell is retried every 5 minutes until the close.\n\n${log.join("\n")}`).catch(() => {});
+  }
+  return allOk;
+}
+
+/** What the time-exit rules decide for each held position at a given slot. Pure: used by the real exits and by the dry preview. */
+export function exitDecisions(args: { rules: Rules; sessions: Session[]; positions: Position[]; openTrades: TradeRow[]; today: string; slot: "morning" | "late" }) {
+  const { rules, sessions, positions, openTrades, today, slot } = args;
+  const bySym = new Map(openTrades.map((t) => [t.symbol, t]));
+  return positions.map((p) => {
     const t = bySym.get(p.symbol);
-    const buyDay = t?.buy_day ?? null;
+    const buyDay = t?.buy_day ? String(t.buy_day).slice(0, 10) : null;
     const winning = num(p.current_price) > num(p.avg_entry_price);
     const banned = rules.banned_symbols.map((s) => s.toUpperCase()).includes(p.symbol);
     const d = buyDay
-      ? timeExitDecision({ rules, sessions, buyDay: String(buyDay).slice(0, 10), today, slot, winning, symbolBanned: banned })
+      ? timeExitDecision({ rules, sessions, buyDay, today, slot, winning, symbolBanned: banned })
       : ({ exit: true, reason: "max_hold" } as const);         // a position we do not recognise is never held overnight unmanaged
-    if (d.exit) {
-      try {
-        const sent = await exitPosition({ symbol: p.symbol, qty: num(p.qty), reason: buyDay ? d.reason : "system_fault", tradeId: t?.id ?? null, tradeDate: today, log });
-        if (!sent) { allOk = false; log.push(`exit ${p.symbol} not sent this run; will retry`); }
-      } catch (e) { allOk = false; log.push(`exit ${p.symbol} failed: ${(e as Error).message.slice(0, 120)}`); }
-    }
-  }
-  return allOk;
+    const lastDay = buyDay ? tradingDayNumber(sessions, buyDay, today) >= Math.min(rules.max_hold_days, 3) : true;
+    return {
+      symbol: p.symbol, qty: num(p.qty), tradeId: t?.id ?? null, buyDay, tradingDay: buyDay ? tradingDayNumber(sessions, buyDay, today) : null,
+      sellBy: buyDay ? sellByDate(sessions, buyDay, rules) : null, winning, lastDay,
+      exit: d.exit, reason: d.exit ? (buyDay ? d.reason : "system_fault") : null,
+    };
+  });
 }
 
 /** Clearly bad news on a held stock -> exit now. */

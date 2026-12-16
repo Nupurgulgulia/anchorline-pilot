@@ -9,7 +9,10 @@ import { orderProbe, buyPreview } from "@/lib/probe";
 import { buildReportData, sendReport, reportSince } from "@/lib/report";
 import { reportHtml, reportSubject } from "@/lib/reportFormat";
 import { alpaca } from "@/lib/alpaca";
-import { liveSellOrders, stopCoverage } from "@/lib/engine";
+import { exitDecisions, liveSellOrders, stopCoverage } from "@/lib/engine";
+import { getSessions } from "@/lib/market";
+import { sessionMoments, sessionTimes } from "@/lib/calendar";
+import { dateIn, ET } from "@/lib/time";
 import { newsHref } from "@/lib/links";
 import { linkOpens } from "@/lib/market";
 import { getActiveRules } from "@/lib/rules";
@@ -47,6 +50,20 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       // Only to the team alert address (never to Karthik or anyone else).
       const r = await sendMail({ to: env.alertTo || env.gmailAddress, subject: "Anchorline connection test, nothing to do", text: "Test message from the deployed Anchorline pilot. No action needed." });
       return Response.json({ ok: true, sent_to: "ALERT_TO", accepted: (r?.accepted ?? []).length });
+    }
+    if (action === "exit_preview") {
+      // Read-only dry check: what the time-exit rules decide for every held position at a given slot. No orders.
+      const sp = new URL(req.url).searchParams;
+      const slot = sp.get("slot") === "late" ? "late" : "morning";
+      const { rules } = await getActiveRules();
+      const sessions = await getSessions(new Date());
+      const today = sp.get("day") ?? sessions.find((x) => x.date >= dateIn(new Date(), ET))?.date ?? dateIn(new Date(), ET);
+      const st = sessions.find((x) => x.date === today);
+      const m = st ? sessionMoments(sessionTimes(st), rules) : null;
+      const [positions, openTrades] = await Promise.all([alpaca.positions(), q<Record<string, unknown>>(`SELECT * FROM trades WHERE status='open'`)]);
+      const decisions = exitDecisions({ rules, sessions, positions, openTrades: openTrades as never, today, slot });
+      return Response.json({ ok: true, session: today, slot, runs_at_utc: m ? (slot === "morning" ? m.exitAt : m.sameDayExitAt).toISOString() : null,
+        would_sell: decisions.filter((d) => d.exit), would_keep: decisions.filter((d) => !d.exit) });
     }
     if (action === "report_html") {
       // Read-only: the evening report exactly as it would be sent now, as HTML. Sends nothing.

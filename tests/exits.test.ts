@@ -7,13 +7,16 @@ const state = vi.hoisted(() => ({
   cancelWorks: false,
   submitted: [] as string[],
   full: [] as Record<string, unknown>[],
+  openTrades: [] as Record<string, unknown>[],
+  alerts: [] as string[],
 }));
 
 vi.mock("../lib/env", async (orig) => {
   const real: any = await orig();
   return { ...real, env: new Proxy(real.env, { get: (t, k) => (k === "dryRun" ? false : t[k]) }) };
 });
-vi.mock("../lib/db", () => ({ q: vi.fn(async () => []), one: vi.fn(async () => null) }));
+vi.mock("../lib/db", () => ({ q: vi.fn(async () => state.openTrades), one: vi.fn(async () => null) }));
+vi.mock("../lib/mail", () => ({ alertTeam: vi.fn(async (key: string, subject: string) => { state.alerts.push(subject); }) }));
 vi.mock("../lib/alpaca", async (orig) => {
   const real: any = await orig();
   return {
@@ -27,7 +30,7 @@ vi.mock("../lib/alpaca", async (orig) => {
   };
 });
 
-import { exitPosition, pickExitClientId, runExits, runTrims, tradePnl } from "../lib/engine";
+import { exitDecisions, exitPosition, pickExitClientId, runExits, runTrims, tradePnl } from "../lib/engine";
 import { DEFAULT_RULES } from "../lib/rules";
 
 beforeEach(() => {
@@ -36,6 +39,8 @@ beforeEach(() => {
   state.cancelWorks = false;
   state.submitted = [];
   state.full = [];
+  state.openTrades = [];
+  state.alerts = [];
 });
 
 describe("exit retries", () => {
@@ -117,4 +122,43 @@ describe("trade P&L over every sale", () => {
     expect(r.pnlPct).toBeCloseTo((r.avgSell / 100 - 1) * 100, 6);
   });
   it("no sales -> no P&L", () => { expect(tradePnl(100, [])).toBeNull(); });
+});
+
+const cal = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"].map((date) => ({ date, open: "09:30", close: "16:00" }));
+const pos = (symbol: string, cur: string, avg: string): any => ({ symbol, qty: "10", side: "long", current_price: cur, avg_entry_price: avg });
+const trade = (id: number, symbol: string, buy_day: string): any => ({ id, symbol, buy_day, status: "open" });
+
+describe("3-day rule on 16 Dec", () => {
+  it("morning slot: everything bought 14 Dec (day 3) is sold; a day-2 winner is kept; a day-2 loser goes on day 2", () => {
+    const d = exitDecisions({ rules: DEFAULT_RULES, sessions: cal, today: "2026-12-16", slot: "morning",
+      positions: [pos("BA", "150", "151"), pos("KTOS", "99", "100"), pos("ORCL", "110", "107"), pos("FHB", "20", "21")],
+      openTrades: [trade(1, "BA", "2026-12-14"), trade(2, "KTOS", "2026-12-14"), trade(3, "ORCL", "2026-12-15"), trade(4, "FHB", "2026-12-15")] });
+    const by = Object.fromEntries(d.map((x) => [x.symbol, x]));
+    expect(by.BA).toMatchObject({ exit: true, reason: "max_hold", tradingDay: 3, sellBy: "2026-12-16", lastDay: true });
+    expect(by.KTOS).toMatchObject({ exit: true, reason: "max_hold", tradingDay: 3 });
+    expect(by.ORCL).toMatchObject({ exit: false, tradingDay: 2, sellBy: "2026-12-17" });
+    expect(by.FHB.exit).toBe(DEFAULT_RULES.normal_exit_day <= 2);
+  });
+
+  it("safeguard: still held on its last day at close minus 30 min -> sold then, and the team is alerted in plain words", async () => {
+    vi.useFakeTimers();
+    state.cancelWorks = true;
+    state.openTrades = [trade(7, "BA", "2026-12-14")];
+    const book: any = { positions: [pos("BA", "150", "151")], openOrders: [], certain: true };
+    const p = runExits({ rules: { ...DEFAULT_RULES }, sessions: cal, book, slot: "late", now: new Date("2026-12-16T20:30:00Z"), log: [] });
+    await vi.runAllTimersAsync();
+    expect(await p).toBe(true);
+    vi.useRealTimers();
+    expect(state.full[0]).toMatchObject({ symbol: "BA", side: "sell", type: "market" });
+    expect(state.alerts).toEqual(["Anchorline sold BA late, before today's close"]);
+  });
+
+  it("no alert when the morning sell was already sent (the late slot finds it and does nothing)", async () => {
+    state.openTrades = [trade(7, "BA", "2026-12-14")];
+    state.ordersById.set("2026-12-16-BA-sell-7", { status: "filled", client_order_id: "2026-12-16-BA-sell-7" });
+    const book: any = { positions: [pos("BA", "150", "151")], openOrders: [], certain: true };
+    expect(await runExits({ rules: { ...DEFAULT_RULES }, sessions: cal, book, slot: "late", now: new Date("2026-12-16T20:30:00Z"), log: [] })).toBe(true);
+    expect(state.submitted).toEqual([]);
+    expect(state.alerts).toEqual([]);
+  });
 });
