@@ -7,7 +7,7 @@ import { learnFromClosedTrades, trackShadows } from "./learning";
 import { alertTeam } from "./mail";
 import { getSessions, latestPrices, nextSession, todaySession } from "./market";
 import { collectAlpacaNews, collectSec8k } from "./news";
-import { acquireLock, claimDailyTask, dailyTaskDone, endRun, kvSet, releaseLock, startRun, step, unclaimDailyTask } from "./ops";
+import { acquireLock, claimDailyTask, dailyTaskDone, endRun, kvSet, newsStep, releaseLock, startRun, step, unclaimDailyTask } from "./ops";
 import { sendReport } from "./report";
 import { DEFAULT_RULES, getActiveRules, saveRulesVersion, type Rules } from "./rules";
 import { dateIn, ET, IST, zonedToUtc } from "./time";
@@ -51,8 +51,8 @@ export async function runTick(now = new Date()): Promise<string> {
     if (!(await one(`SELECT 1 FROM snapshots WHERE kind='start'`))) await step("start snapshot", log, () => snapshot("start"));
 
     // 1) news: each source on its own
-    const a = await step("news:alpaca", log, () => collectAlpacaNews(now));
-    const s = await step("news:sec8k", log, () => collectSec8k(12));
+    const a = await newsStep("news:alpaca", log, () => collectAlpacaNews(now));
+    const s = await newsStep("news:sec8k", log, () => collectSec8k(12));
     if (a.ok || s.ok) log.push(`news +${a.ok ? a.value : 0} benzinga, +${s.ok ? s.value : 0} sec`);
     if (!a.ok && !s.ok) await alertTeam("news_down", "Anchorline news feed is down", log.join("\n"));
 

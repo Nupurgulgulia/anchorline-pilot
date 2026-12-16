@@ -84,12 +84,28 @@ export async function collectAlpacaNews(now = new Date()): Promise<number> {
 
 const SEC_ITEMS_OF_INTEREST = ["1.01", "2.01", "2.02", "7.01", "8.01"];
 let lastSecCall = 0;
-async function secFetch(url: string): Promise<string> {
+/** SEC request; a timeout, 429 or 5xx is retried once after a short pause (SEC is sometimes briefly slow). */
+async function secFetch(url: string, timeoutMs = 12_000): Promise<string> {
+  try {
+    return await secFetchOnce(url, timeoutMs);
+  } catch (e) {
+    if (!isTransientSecError(e)) throw e;
+    await new Promise((r) => setTimeout(r, 1500));
+    return await secFetchOnce(url, timeoutMs);
+  }
+}
+
+export function isTransientSecError(e: unknown): boolean {
+  const err = e as { name?: string; message?: string };
+  return err?.name === "AbortError" || /aborted|timed out|ECONNRESET|ETIMEDOUT|fetch failed|SEC (429|5\d\d) /i.test(String(err?.message ?? ""));
+}
+
+async function secFetchOnce(url: string, timeoutMs: number): Promise<string> {
   const wait = lastSecCall + 150 - Date.now();                  // stay well under 10 requests/second
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastSecCall = Date.now();
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 12_000);
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { headers: { "User-Agent": env.secUserAgent, "Accept-Encoding": "gzip, deflate" }, signal: ctrl.signal, cache: "no-store" });
     if (!res.ok) throw new Error(`SEC ${res.status} ${url}`);

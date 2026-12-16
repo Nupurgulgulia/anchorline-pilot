@@ -163,7 +163,7 @@ Jobs can also be run by hand: `GET /api/jobs/tick|inbox|health?wait=1` with the 
 
 ```
 npm install
-npm test          # 191 unit tests in 15 files (rules, scoring, sizing, exits and retries, trims, learning, mail filter, inbox,
+npm test          # 195 unit tests in 16 files (rules, scoring, sizing, exits and retries, trims, learning, mail filter, inbox,
                   #   email conditions, report, links, protection, sell-by, health line, family privacy, cron plan)
 npm run build
 ```
@@ -186,5 +186,6 @@ Code layout:
 - **News links come from the feed.** The link shown is the address the news provider gave. It is replaced by a headline search only if the system's own check found that it does not open. A provider can give a working address that is a list page rather than the article. This happened once (BA: PR Newswire's "contracts" list page). It was corrected by hand to Boeing's own release with the guarded admin action `fix_news_link`, which only accepts a link that opens. The trade note keeps the old link.
 - **Failed exits are retried, not forced.** If a time exit cannot cancel the stop and target first, nothing is sold that run (the stop stays at Alpaca). The next run, every 5 minutes, tries again. New buys only wait for the first morning exit attempt.
 - **Free-text conditions use the AI.** A condition Karthik writes in his own words is checked by the AI before each buy (once per stock per day, cached) and can block buys. If the AI is unsure, the buy is not made. General requests like "be more careful" become a concrete rule instead: a higher entry bar and two agreeing sources.
+- **News source hiccups.** An SEC request that times out or gets a 429/5xx is retried once after 1.5 s. If one news source still fails, the run carries on with the other and the team is alerted only after 3 failed runs in a row (about 15 minutes). If both sources fail in the same run, the alert goes out at once.
 - **Health line.** The dashboards say "running normally" only when the last run is under 40 minutes old, the AI reader's last check passed and the inbox was checked in the last 90 minutes.
 - **Not investment advice.** Paper trading only.

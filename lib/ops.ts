@@ -63,6 +63,32 @@ export async function step<T>(name: string, log: string[], fn: () => Promise<T>)
   }
 }
 
+/** Runs in a row a single news source may fail before the team is alerted (the other source keeps the news flowing). */
+export const NEWS_FAIL_ALERT_AFTER = 3;
+
+/** Log line for one news source this run: a "FAILED" line (which alerts) only once it has failed NEWS_FAIL_ALERT_AFTER runs in a row. */
+export function newsSourceLine(name: string, consecutiveFails: number, error: string): string {
+  const first = error.split("\n")[0].slice(0, 200);
+  if (consecutiveFails >= NEWS_FAIL_ALERT_AFTER) return `${name} FAILED: ${consecutiveFails} runs in a row: ${first}`;
+  return `${name} unavailable this run (${consecutiveFails} of ${NEWS_FAIL_ALERT_AFTER} in a row before an alert), retried next run: ${first}`;
+}
+
+/** A news-source step that only counts as a failure after NEWS_FAIL_ALERT_AFTER failed runs in a row. */
+export async function newsStep<T>(name: string, log: string[], fn: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+  const key = `newsfail:${name}`;
+  try {
+    const value = await fn();
+    await kvSet(key, 0).catch(() => {});
+    return { ok: true, value };
+  } catch (e) {
+    const msg = redact(String((e as Error)?.message ?? e)).slice(0, 500);
+    const n = ((await kvGet<number>(key).catch(() => 0)) ?? 0) + 1;
+    await kvSet(key, n).catch(() => {});
+    log.push(newsSourceLine(name, n, msg));
+    return { ok: false, error: msg };
+  }
+}
+
 export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
