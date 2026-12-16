@@ -242,5 +242,8 @@ CREATE TABLE IF NOT EXISTS company_info (
   adv_date    date,
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- Result of the last "does this news link open?" check (null = never checked).
+ALTER TABLE news_items ADD COLUMN IF NOT EXISTS link_ok boolean;
 `;
 export default schemaSql;

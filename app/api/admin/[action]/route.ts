@@ -9,6 +9,8 @@ import { orderProbe, buyPreview } from "@/lib/probe";
 import { sendReport, reportSince } from "@/lib/report";
 import { alpaca } from "@/lib/alpaca";
 import { liveSellOrders, stopCoverage } from "@/lib/engine";
+import { newsHref } from "@/lib/links";
+import { linkOpens } from "@/lib/market";
 import { getActiveRules } from "@/lib/rules";
 import { cronCheck, cronSetup } from "@/lib/cronjob";
 
@@ -64,6 +66,19 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
         return { symbol: p.symbol, qty: Number(p.qty), old_check_stop_qty: stopCoverage(oldSells), new_check_stop_qty: stopCoverage(newSells),
           live_sell_orders: newSells.map((o) => `${o.type} ${o.status} qty ${o.qty}${o.stop_price ? " stop " + o.stop_price : ""}${o.limit_price ? " limit " + o.limit_price : ""}`) };
       }) });
+    }
+    if (action === "trade_links") {
+      // Read-only: the link each trade shows on the dashboards and in the report, and whether it opens right now.
+      const rows = await q<{ symbol: string; status: string; news_url: string; headline: string | null; link_ok: boolean | null }>(
+        `SELECT t.symbol, t.status, t.news_url,
+                (SELECT n.headline FROM news_items n WHERE n.url = t.news_url ORDER BY n.id LIMIT 1) AS headline,
+                (SELECT bool_or(n.link_ok) FROM news_items n WHERE n.url = t.news_url) AS link_ok
+           FROM trades t WHERE t.status NOT IN ('failed','cancelled') ORDER BY t.id`);
+      const out = await Promise.all(rows.map(async (r) => {
+        const shown = newsHref(r.news_url, r.headline, r.link_ok);
+        return { symbol: r.symbol, status: r.status, shown, is_stored_url: shown === r.news_url, link_ok_at_buy: r.link_ok, opens_now: shown ? await linkOpens(shown) : false };
+      }));
+      return Response.json({ ok: true, trades: out });
     }
     if (action === "report_since") return Response.json({ ok: true, since: await reportSince() });
     if (action === "alert") {

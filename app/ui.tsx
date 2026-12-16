@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { isArticleUrl, newsHref } from "@/lib/links";
+import { newsHref } from "@/lib/links";
 
 export const money = (v: number | null | undefined, d = 0) =>
   v === null || v === undefined || !Number.isFinite(v) ? "–" : `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
@@ -18,11 +18,10 @@ const LINKS: { key: Nav; href: string; label: string }[] = [
   { key: "settings", href: "/settings", label: "Settings" },
 ];
 
-export { isArticleUrl };
 
 /** Link to the story; if the feed gave an index page, link to a search for the exact headline instead. */
-export function NewsLink({ url, headline, children }: { url?: string | null; headline?: string | null; children: ReactNode }) {
-  const href = newsHref(url, headline);
+export function NewsLink({ url, headline, linkOk, children }: { url?: string | null; headline?: string | null; linkOk?: boolean | null; children: ReactNode }) {
+  const href = newsHref(url, headline, linkOk);
   return href ? <Link href={href}>{children}</Link> : <>{children}</>;
 }
 

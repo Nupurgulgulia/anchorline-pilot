@@ -70,7 +70,7 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
             <Table head={["Stock", "Shares", "Bought at", "Now", "Value", "P&L", "Stop", "Target", "Sell by", "Why we bought"]} empty="No positions right now."
               rows={d.holdings.map((h) => [<b key="s">{h.symbol}</b>, h.qty, money(h.avg, 2), money(h.price, 2), money(h.value),
                 <span key="p" style={{ color: tone(h.pnl) }}>{money(h.pnl)} ({pct(h.pnlPct)})</span>, money(h.stop, 2), money(h.target, 2), h.exitBy ?? "–",
-                <NewsLink key="l" url={h.url} headline={h.headline}>{(h.reason ?? "–").slice(0, 120)}</NewsLink>])} />
+                <NewsLink key="l" url={h.url} headline={h.headline} linkOk={h.linkOk}>{(h.reason ?? "–").slice(0, 120)}</NewsLink>])} />
           </Section>
 
           {waiting.length ? (
@@ -89,7 +89,7 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
                 <span key="x" style={{ color: tone(t.excess_pct as number) }}>{pct(t.excess_pct as number)}</span>,
                 <span key="o" className={`chip ${t.outcome === "win" ? "ok" : t.outcome === "loss" ? "bad" : ""}`}>{String(t.outcome ?? "–")}</span>,
                 SELL_REASON[String(t.sell_reason)] ?? String(t.sell_reason ?? "–"),
-                <NewsLink key="l" url={t.news_url as string} headline={t.headline as string}>open story</NewsLink>])} />
+                <NewsLink key="l" url={t.news_url as string} headline={t.headline as string} linkOk={t.link_ok as boolean | null}>open story</NewsLink>])} />
           </Section>
         </>
       ) : null}
@@ -100,7 +100,7 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
             <Table head={["Stock", "Event", "Dir.", "Mat.", "Conf.", "Score", "Status", "Source", "Headline", "Why not bought"]} empty="No stories scored in the last 24 hours."
               rows={d.signals.map((s) => [<b key="s">{String(s.symbol)}</b>, String(s.event_type).replace(/_/g, " "), String(s.direction), String(s.materiality), Number(s.confidence).toFixed(2),
                 Number(s.score).toFixed(2), <span key="st" className={`chip ${s.status === "traded" ? "ok" : ""}`}>{String(s.status)}</span>, String(s.source_key),
-                <NewsLink key="l" url={s.url as string} headline={s.headline as string}>{String(s.headline).slice(0, 90)}</NewsLink>, String(s.reject_reason ?? "").slice(0, 110)])} />
+                <NewsLink key="l" url={s.url as string} headline={s.headline as string} linkOk={s.link_ok as boolean | null}>{String(s.headline).slice(0, 90)}</NewsLink>, String(s.reject_reason ?? "").slice(0, 110)])} />
           </Section>
 
           <h2 className="h2" style={{ marginTop: 18 }}>What the system learned</h2>

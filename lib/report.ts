@@ -40,9 +40,10 @@ export async function buildReportData(args: { rules: Rules; rulesVersion: number
   const spyNow = (await latestPrices(["SPY"]).catch(() => ({} as Record<string, number>))).SPY ?? null;
   const spyStart = start?.spy_price ? num(start.spy_price) : null;
 
-  const bought = await q<{ symbol: string; qty_filled: number; qty_planned: number; buy_price: string | null; limit_price: string; reason: string; news_url: string; status: string; headline: string | null }>(
+  const bought = await q<{ symbol: string; qty_filled: number; qty_planned: number; buy_price: string | null; limit_price: string; reason: string; news_url: string; status: string; headline: string | null; link_ok: boolean | null }>(
     `SELECT t.symbol, t.qty_filled, t.qty_planned, t.buy_price, t.limit_price, t.reason, t.news_url, t.status,
-            (SELECT n.headline FROM news_items n WHERE n.url = t.news_url ORDER BY n.id LIMIT 1) AS headline
+            (SELECT n.headline FROM news_items n WHERE n.url = t.news_url ORDER BY n.id LIMIT 1) AS headline,
+            (SELECT bool_or(n.link_ok) FROM news_items n WHERE n.url = t.news_url) AS link_ok
        FROM trades t WHERE t.created_at > $1 AND t.status NOT IN ('failed','cancelled') ORDER BY t.created_at`, [sinceT]);
   const sold = await q<{ symbol: string; pnl_usd: string | null; pnl_pct: string | null; sell_reason: string }>(
     `SELECT symbol, pnl_usd, pnl_pct, sell_reason FROM trades WHERE status='closed' AND sell_time > $1 ORDER BY sell_time`, [sinceT]);
@@ -53,8 +54,8 @@ export async function buildReportData(args: { rules: Rules; rulesVersion: number
   const emails = await q<{ from_addr: string; subject: string; action_taken: string | null }>(
     `SELECT from_addr, subject, action_taken FROM emails WHERE created_at > $1 AND is_karthik ORDER BY created_at`, [sinceT]);
   const learned = await q<{ kind: string; key: string; old_value: string; new_value: string }>(`SELECT kind, key, old_value, new_value FROM trust_history WHERE created_at > $1 ORDER BY created_at`, [sinceT]);
-  const cands = await q<{ symbol: string; score: string; reason: string; url: string; headline: string; status: string }>(
-    `SELECT s.symbol, s.score, s.reason, n.url, n.headline, s.status FROM signals s JOIN news_items n ON n.id=s.news_id
+  const cands = await q<{ symbol: string; score: string; reason: string; url: string; headline: string; status: string; link_ok: boolean | null }>(
+    `SELECT s.symbol, s.score, s.reason, n.url, n.headline, n.link_ok, s.status FROM signals s JOIN news_items n ON n.id=s.news_id
       WHERE s.status IN ('candidate','shadow') AND s.created_at > now() - interval '18 hours' ORDER BY s.score DESC LIMIT 5`);
   const read = await one<{ n: string; best: string | null }>(`SELECT COUNT(*) n, MAX(score) best FROM signals WHERE created_at > $1`, [sinceT]);
   const itemsRead = await one<{ n: string }>(`SELECT COUNT(*) n FROM news_items WHERE fetched_at > $1`, [sinceT]);
@@ -77,13 +78,13 @@ export async function buildReportData(args: { rules: Rules; rulesVersion: number
     spyPct: spyNow && spyStart ? (spyNow / spyStart - 1) * 100 : null,
     cash, cashPct: equity ? (cash / equity) * 100 : 0, completed: num(completed?.n), completedTarget: 20,
     bought: bought.map((b) => ({ symbol: b.symbol, shares: b.qty_filled || b.qty_planned, price: num(b.buy_price ?? b.limit_price), why: b.reason,
-      href: newsHref(b.news_url, b.headline), dryRun: b.status === "dry_run" })),
+      href: newsHref(b.news_url, b.headline, b.link_ok), dryRun: b.status === "dry_run" })),
     sold: sold.map((s) => ({ symbol: s.symbol, pnlUsd: num(s.pnl_usd), pnlPct: num(s.pnl_pct), reason: s.sell_reason })),
     open: open.map((o) => ({ symbol: o.symbol, shares: o.qty_filled, pnlPct: prices[o.symbol] ? (prices[o.symbol] / num(o.buy_price) - 1) * 100 : null, sellBy: o.exit_by })),
     rulesVersion, ruleChanges: rulesChanged.map((r) => ({ version: r.version, summary: r.summary })),
     emails: emails.map((e) => ({ from: e.from_addr, subject: e.subject, action: e.action_taken ?? "" })),
     learned: [...learnedNet.values()].filter((l) => Math.abs(l.newValue - l.oldValue) >= 0.005),
-    candidates: cands.map((c) => ({ symbol: c.symbol, score: num(c.score), why: c.reason, href: newsHref(c.url, c.headline), lowTrust: c.status === "shadow" })),
+    candidates: cands.map((c) => ({ symbol: c.symbol, score: num(c.score), why: c.reason, href: newsHref(c.url, c.headline, c.link_ok), lowTrust: c.status === "shadow" })),
     activity: { itemsRead: num(itemsRead?.n), scored: num(read?.n), best: read?.best ? num(read.best) : null, bar: rules.min_score, aiDown: aiHealthy === false },
     stopLossPct: rules.stop_loss_pct, takeProfitPct: rules.take_profit_pct, dashboardUrl: dashboard,
   };

@@ -11,7 +11,7 @@ async function safe<T>(p: Promise<T>, fallback: T, label = "data"): Promise<T> {
   try { return await p; } catch (e) { errors.push(`${label}: ${(e as Error).message.slice(0, 160)}`); return fallback; }
 }
 
-export interface Holding { symbol: string; qty: number; avg: number; price: number; value: number; pnl: number; pnlPct: number; buyDay: string | null; exitBy: string | null; reason: string | null; url: string | null; headline: string | null; stop: number | null; target: number | null }
+export interface Holding { symbol: string; qty: number; avg: number; price: number; value: number; pnl: number; pnlPct: number; buyDay: string | null; exitBy: string | null; reason: string | null; url: string | null; headline: string | null; linkOk: boolean | null; stop: number | null; target: number | null }
 
 export async function loadDashboard() {
   errors = [];
@@ -34,7 +34,8 @@ export async function loadDashboard() {
     `SELECT id, trade_date::text, symbol, source_key, second_source_key, event_type, reason, quote, news_url, score::float, rules_version, status,
             qty_planned, qty_filled, limit_price::float, stop_price::float, target_price::float, buy_price::float, buy_time::text, buy_day::text, exit_by::text,
             sell_price::float, sell_time::text, sell_reason, pnl_usd::float, pnl_pct::float, spy_return_pct::float, excess_pct::float, outcome, note,
-            (SELECT n.headline FROM news_items n WHERE n.url = trades.news_url ORDER BY n.id LIMIT 1) AS headline
+            (SELECT n.headline FROM news_items n WHERE n.url = trades.news_url ORDER BY n.id LIMIT 1) AS headline,
+            (SELECT bool_or(n.link_ok) FROM news_items n WHERE n.url = trades.news_url) AS link_ok
        FROM trades ORDER BY id DESC LIMIT 200`), [], "trades");
   const bySymbolOpen = new Map(trades.filter((t) => ["open", "pending", "closing"].includes(String(t.status))).map((t) => [String(t.symbol), t]));
   const holdings: Holding[] = positions.map((p) => {
@@ -42,7 +43,7 @@ export async function loadDashboard() {
     return {
       symbol: p.symbol, qty: Number(p.qty), avg: Number(p.avg_entry_price), price: Number(p.current_price), value: Number(p.market_value),
       pnl: Number(p.unrealized_pl), pnlPct: Number(p.unrealized_plpc) * 100, buyDay: (t?.buy_day as string) ?? null, exitBy: (t?.exit_by as string) ?? null,
-      reason: (t?.reason as string) ?? null, url: (t?.news_url as string) ?? null, headline: (t?.headline as string) ?? null, stop: (t?.stop_price as number) ?? null, target: (t?.target_price as number) ?? null,
+      reason: (t?.reason as string) ?? null, url: (t?.news_url as string) ?? null, headline: (t?.headline as string) ?? null, linkOk: (t?.link_ok as boolean | null) ?? null, stop: (t?.stop_price as number) ?? null, target: (t?.target_price as number) ?? null,
     };
   });
   const closed = trades.filter((t) => t.status === "closed");
@@ -76,7 +77,7 @@ export async function loadDashboard() {
     safe(q<Record<string, unknown>>(`SELECT key, name, starting_trust::float, wins::float, losses::float, current_trust::float, enabled FROM sources ORDER BY current_trust DESC`), []),
     safe(q<Record<string, unknown>>(`SELECT event_type, wins::float, losses::float, multiplier::float FROM event_multipliers ORDER BY multiplier DESC`), []),
     safe(q<Record<string, unknown>>(`SELECT kind, key, old_value::float, new_value::float, credit::float, outcome, trade_id, shadow_id, created_at::text FROM trust_history ORDER BY id DESC LIMIT 20`), []),
-    safe(q<Record<string, unknown>>(`SELECT s.symbol, s.event_type, s.direction, s.materiality, s.confidence::float, s.score::float, s.status, s.reject_reason, n.source_key, n.headline, n.url, s.created_at::text
+    safe(q<Record<string, unknown>>(`SELECT s.symbol, s.event_type, s.direction, s.materiality, s.confidence::float, s.score::float, s.status, s.reject_reason, n.source_key, n.headline, n.url, n.link_ok, s.created_at::text
              FROM signals s JOIN news_items n ON n.id=s.news_id WHERE s.created_at > now() - interval '24 hours' ORDER BY s.score DESC NULLS LAST LIMIT 25`), []),
     safe(q<Record<string, unknown>>(`SELECT job, started_at::text, success, left(summary, 300) summary FROM runs ORDER BY id DESC LIMIT 12`), []),
     safe(q<{ day: string; calls: number; cost: number; failed: number }>(

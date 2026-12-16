@@ -433,6 +433,7 @@ export async function runEntries(args: {
     }
     const plan = planEntry({ equity, cash, pendingBuyNotional, price, rules });
     const urlOk = await linkOpens(c.url);
+    await q(`UPDATE news_items SET link_ok = $2 WHERE id = $1`, [c.news_id, urlOk]).catch(() => {});
     const customClear = await customConditionsClear(rules, { symbol: c.symbol, sector, headline: c.headline, reason: c.reason });
     const res = checkTrade({
       rules, now, symbol: c.symbol, score: num(c.score), triggerTrust: trust, secondSourceAgrees: !!second, newsUrlOk: urlOk, newsId: c.news_id,

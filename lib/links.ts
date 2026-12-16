@@ -1,21 +1,12 @@
 /**
- * Some feeds hand over a section/index page (e.g. ".../contracts-list/") instead of the article.
- * An article URL has a long slug, a long number, or a file extension in its last path segment.
+ * Link to the news story. The stored URL is always used, unless the system actually checked it and it failed to open;
+ * only then is a search for the exact headline offered instead. (Guessing from the URL's shape was wrong too often:
+ * e.g. reuters.com/markets/boeing-orders is a real article.)
  */
-export function isArticleUrl(url: string | null | undefined): boolean {
-  if (!url) return false;
-  try {
-    const u = new URL(url);
-    const last = u.pathname.replace(/\/+$/, "").split("/").pop() ?? "";
-    if (/-list$|^(news|newsroom|latest-news|industry|category|tag|topics?|press-releases?)$/i.test(last)) return false;
-    return last.length >= 20 || /\d{5,}/.test(last) || /\.(htm|html|txt|pdf|php|aspx?)$/i.test(last) || u.searchParams.size > 0;
-  } catch { return false; }
-}
-
-/** Best link to the story: the article itself, or a search for its exact headline when the feed gave an index page. */
-export function newsHref(url: string | null | undefined, headline?: string | null): string | null {
-  if (isArticleUrl(url)) return url as string;
-  if (!headline) return null;
+export function newsHref(url: string | null | undefined, headline?: string | null, linkOk?: boolean | null): string | null {
+  const stored = url && /^https?:\/\//i.test(url) ? url : null;
+  if (stored && linkOk !== false) return stored;
+  if (!headline) return stored;
   const host = (() => { try { return url ? new URL(url).hostname.replace(/^www\./, "") : ""; } catch { return ""; } })();
   return `https://www.google.com/search?q=${encodeURIComponent(`"${headline.slice(0, 120)}"${host ? " site:" + host : ""}`)}`;
 }
