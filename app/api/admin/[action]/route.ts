@@ -8,6 +8,7 @@ import { sendMail, alertTeam } from "@/lib/mail";
 import { orderProbe, buyPreview } from "@/lib/probe";
 import { buildReportData, sendReport, reportSince } from "@/lib/report";
 import { reportHtml, reportSubject } from "@/lib/reportFormat";
+import { normaliseText, quoteFound } from "@/lib/scoring";
 import { alpaca } from "@/lib/alpaca";
 import { exitDecisions, liveSellOrders, stopCoverage } from "@/lib/engine";
 import { getSessions } from "@/lib/market";
@@ -64,6 +65,28 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       const decisions = exitDecisions({ rules, sessions, positions, openTrades: openTrades as never, today, slot });
       return Response.json({ ok: true, session: today, slot, runs_at_utc: m ? (slot === "morning" ? m.exitAt : m.sameDayExitAt).toISOString() : null,
         would_sell: decisions.filter((d) => d.exit), would_keep: decisions.filter((d) => !d.exit) });
+    }
+    if (action === "quote_misses") {
+      // Read-only: stories rejected with "quote not found", the AI's quote, and the article text where the match stops.
+      const rows = await q<{ id: number; symbol: string; quote: string; body: string; headline: string; url: string; source_key: string; created_at: string }>(
+        `SELECT s.id, s.symbol, s.quote, n.body, n.headline, n.url, n.source_key, s.created_at::text FROM signals s JOIN news_items n ON n.id = s.news_id
+          WHERE s.reject_reason ILIKE '%quote not found%' ORDER BY s.id DESC LIMIT ${Math.min(Number(new URL(req.url).searchParams.get("limit") ?? 10), 40)}`);
+      const out = rows.map((r) => {
+        const qn = normaliseText(r.quote ?? "").replace(/^["']|["']$/g, "").trim();
+        const an = normaliseText(r.body ?? "");
+        let k = 0;                                                       // longest prefix of the quote found in the article
+        for (let lo = 0, hi = qn.length; lo <= hi;) { const mid = (lo + hi) >> 1; if (an.includes(qn.slice(0, mid))) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+        const at = k >= 12 ? an.indexOf(qn.slice(0, k)) : -1;
+        const rawAt = at >= 0 ? (r.body ?? "").toLowerCase().indexOf(qn.slice(0, Math.min(k, 25))) : -1;
+        return {
+          id: r.id, symbol: r.symbol, source: r.source_key, headline: r.headline, url: r.url, quote: r.quote,
+          matched_chars: k, quote_chars: qn.length, found_now: quoteFound(r.quote ?? "", r.body ?? ""),
+          quote_after_break: qn.slice(k, k + 60), article_after_break: at >= 0 ? an.slice(at + k, at + k + 60) : null,
+          article_raw_near: rawAt >= 0 ? JSON.stringify((r.body ?? "").slice(rawAt, rawAt + qn.length + 80)) : null,
+          body_chars: (r.body ?? "").length,
+        };
+      });
+      return Response.json({ ok: true, count: out.length, misses: out });
     }
     if (action === "report_html") {
       // Read-only: the evening report exactly as it would be sent now, as HTML. Sends nothing.
