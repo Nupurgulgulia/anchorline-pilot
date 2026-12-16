@@ -6,7 +6,8 @@ import { q } from "@/lib/db";
 import { env } from "@/lib/env";
 import { sendMail, alertTeam } from "@/lib/mail";
 import { orderProbe, buyPreview } from "@/lib/probe";
-import { sendReport, reportSince } from "@/lib/report";
+import { buildReportData, sendReport, reportSince } from "@/lib/report";
+import { reportHtml, reportSubject } from "@/lib/reportFormat";
 import { alpaca } from "@/lib/alpaca";
 import { liveSellOrders, stopCoverage } from "@/lib/engine";
 import { newsHref } from "@/lib/links";
@@ -46,6 +47,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       // Only to the team alert address (never to Karthik or anyone else).
       const r = await sendMail({ to: env.alertTo || env.gmailAddress, subject: "Anchorline connection test, nothing to do", text: "Test message from the deployed Anchorline pilot. No action needed." });
       return Response.json({ ok: true, sent_to: "ALERT_TO", accepted: (r?.accepted ?? []).length });
+    }
+    if (action === "report_html") {
+      // Read-only: the evening report exactly as it would be sent now, as HTML. Sends nothing.
+      const { rules, version } = await getActiveRules();
+      const data = await buildReportData({ rules, rulesVersion: version, kind: "daily", now: new Date(), aiHealthy: true, dashboardUrl: process.env.PUBLIC_URL });
+      return new Response(reportHtml(data), { headers: { "content-type": "text/html; charset=utf-8", "x-report-subject": encodeURIComponent(reportSubject(data)) } });
     }
     if (action === "report") {
       const { rules, version } = await getActiveRules();
