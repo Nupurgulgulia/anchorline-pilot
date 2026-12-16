@@ -2,7 +2,7 @@ import { alpaca } from "./alpaca";
 import { one, q } from "./db";
 import { assertPaperOnly, env } from "./env";
 import { isLastTradingDayOfWeek, sessionMoments } from "./calendar";
-import { analyseNews, ensureProtection, reconcile, runBadNewsExits, runEntries, runExits, runSellAll, runTrims } from "./engine";
+import { analyseNews, ensureProtection, reconcile, runBadNewsExits, runEntries, runExits, runOverdueWatchdog, runSellAll, runTrims } from "./engine";
 import { learnFromClosedTrades, trackShadows } from "./learning";
 import { alertTeam } from "./mail";
 import { getSessions, latestPrices, nextSession, todaySession } from "./market";
@@ -85,6 +85,7 @@ export async function runTick(now = new Date()): Promise<string> {
           const r = await step("exits_late", log, () => runExits({ rules, sessions, book, slot: "late", now, log }));
           if (r.ok && r.value) await claimDailyTask(today, "exits_late");   // only when every exit went out; otherwise retried next run
         }
+        await step("overdue_watchdog", log, () => runOverdueWatchdog({ rules, sessions, book, today, log }));
         await step("bad_news_exits", log, () => runBadNewsExits({ book, now, log }));
         const acct = await step("account", log, () => alpaca.account());
         if (acct.ok) await step("trims", log, () => runTrims({ rules, book, equity: Number(acct.value.equity), now, log }));

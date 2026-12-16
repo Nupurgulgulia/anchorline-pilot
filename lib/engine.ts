@@ -331,7 +331,9 @@ export async function exitPosition(args: { symbol: string; qty: number; reason: 
 export async function runExits(args: { rules: Rules; sessions: Session[]; book: Book; slot: "morning" | "late"; now: Date; log: string[] }): Promise<boolean> {
   const { rules, sessions, book, slot, now, log } = args;
   const today = dateIn(now, ET);
-  const open = await q<TradeRow>(`SELECT * FROM trades WHERE status='open'`);
+  // 'closing' too: a sell that went out but was later rejected keeps the same trade id, so the retry uses the same client id
+  // family (base, then -r1) and can never become a second, differently named sell.
+  const open = await q<TradeRow>(`SELECT * FROM trades WHERE status IN ('open','closing')`);
   const decisions = exitDecisions({ rules, sessions, positions: book.positions, openTrades: open, today, slot });
   let allOk = true;
   const lateSold: string[] = [], lateFailed: string[] = [];
@@ -359,7 +361,8 @@ export async function runExits(args: { rules: Rules; sessions: Session[]; book: 
 /** What the time-exit rules decide for each held position at a given slot. Pure: used by the real exits and by the dry preview. */
 export function exitDecisions(args: { rules: Rules; sessions: Session[]; positions: Position[]; openTrades: TradeRow[]; today: string; slot: "morning" | "late" }) {
   const { rules, sessions, positions, openTrades, today, slot } = args;
-  const bySym = new Map(openTrades.map((t) => [t.symbol, t]));
+  // one row per symbol; an 'open' trade wins over a 'closing' one
+  const bySym = new Map([...openTrades].sort((a, b) => Number(a.status === "open") - Number(b.status === "open")).map((t) => [t.symbol, t]));
   return positions.map((p) => {
     const t = bySym.get(p.symbol);
     const buyDay = dayStr(t?.buy_day);
@@ -375,6 +378,27 @@ export function exitDecisions(args: { rules: Rules; sessions: Session[]; positio
       exit: d.exit, reason: d.exit ? (buyDay ? d.reason : "system_fault") : null,
     };
   });
+}
+
+/** Positions still held after their sell-by date (pure). Sell-by is the last allowed day under the rules in force. */
+export function overduePositions(decisions: ReturnType<typeof exitDecisions>, today: string) {
+  return decisions.filter((d) => d.qty > 0 && d.sellBy !== null && today > d.sellBy);
+}
+
+/**
+ * Watchdog, every tick while the market is open: a position still held after its sell-by date means the 3-day rule
+ * did not get it out. Email the team (ALERT_TO) at once, in plain words. The morning slot sells it (reason max_hold).
+ */
+export async function runOverdueWatchdog(args: { rules: Rules; sessions: Session[]; book: Book; today: string; log: string[] }): Promise<string[]> {
+  const { rules, sessions, book, today, log } = args;
+  const trades = await q<TradeRow>(`SELECT * FROM trades WHERE status IN ('open','closing')`);
+  const late = overduePositions(exitDecisions({ rules, sessions, positions: book.positions, openTrades: trades, today, slot: "late" }), today);
+  if (!late.length) return [];
+  const lines = late.map((d) => `${d.symbol}: ${d.qty} shares, bought ${d.buyDay}, sell by ${d.sellBy}, today is trading day ${d.tradingDay}`);
+  log.push(`watchdog: held past sell-by: ${late.map((d) => d.symbol).join(", ")}`);
+  await alertTeam("overdue", `Anchorline still holds ${late.map((d) => d.symbol).join(", ")} past the sell-by date`,
+    `These positions should already have been sold under the 3-day rule:\n\n${lines.join("\n")}\n\nThe system keeps trying to sell them every 5 minutes. Their stop-loss stays at the broker meanwhile.`).catch(() => {});
+  return late.map((d) => d.symbol);
 }
 
 /** Clearly bad news on a held stock -> exit now. */
