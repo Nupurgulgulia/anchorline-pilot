@@ -186,15 +186,45 @@ export interface TradeRow {
 
 // =============================== PROTECTION ===============================
 
+const LIVE_STATUSES = new Set(["new", "accepted", "partially_filled", "held", "pending_new", "pending_replace", "accepted_for_bidding", "calculated"]);
+
+/**
+ * Flatten orders and their bracket/OCO legs, de-duplicated by id, keeping only live sell orders.
+ * A bracket's stop leg sits in status "held" inside its parent's legs, so it is invisible unless legs are read.
+ */
+export function liveSellOrders(orders: Order[], symbol?: string): Order[] {
+  const byId = new Map<string, Order>();
+  const add = (o: Order) => { if (!byId.has(o.id)) byId.set(o.id, o); for (const l of o.legs ?? []) add(l); };
+  orders.forEach(add);
+  return [...byId.values()].filter((o) => o.side === "sell" && LIVE_STATUSES.has(o.status) && (!symbol || o.symbol === symbol));
+}
+
+/** Shares already covered by a live stop order (including held bracket legs). */
+export function stopCoverage(sells: Order[]): number {
+  return sells.filter((o) => /stop/.test(o.type)).reduce((a, o) => a + num(o.qty) - num(o.filled_qty), 0);
+}
+
+/** All live sell orders, legs included: open orders with legs, plus recent orders with legs (held legs can sit under a filled parent). */
+async function liveSells(symbol?: string): Promise<Order[]> {
+  const after = new Date(Date.now() - 10 * 86400000).toISOString();
+  const [open, recent] = await Promise.all([
+    alpaca.orders({ status: "open", nested: true, limit: 500, ...(symbol ? { symbols: symbol } : {}) }),
+    alpaca.orders({ status: "all", nested: true, limit: 500, after, ...(symbol ? { symbols: symbol } : {}) }),
+  ]);
+  return liveSellOrders([...open, ...recent], symbol);
+}
+
+const isQtyHeld = (e: unknown) => /insufficient qty|held_for_orders|\b403\b/i.test(String((e as Error)?.message ?? e));
+
 /** Every long position must have a stop sitting at Alpaca for its full quantity. */
 export async function ensureProtection(args: { rules: Rules; book: Book; log: string[] }): Promise<void> {
   const { rules, book, log } = args;
-  const allOpen = await alpaca.orders({ status: "open", nested: false, limit: 500 });
+  const allSells = await liveSells();
   for (const p of book.positions) {
     const qty = num(p.qty);
     if (qty <= 0 || p.side !== "long") continue;
-    const sells = allOpen.filter((o) => o.symbol === p.symbol && o.side === "sell");
-    const stopQty = sells.filter((o) => /stop/.test(o.type)).reduce((a, o) => a + num(o.qty) - num(o.filled_qty), 0);
+    const sells = allSells.filter((o) => o.symbol === p.symbol);
+    const stopQty = stopCoverage(sells);
     const marketSellOpen = sells.some((o) => o.type === "market");
     if (stopQty >= qty || marketSellOpen) continue;
     const avg = num(p.avg_entry_price);
@@ -203,25 +233,30 @@ export async function ensureProtection(args: { rules: Rules; book: Book; log: st
     const target = Math.round(avg * (1 + rules.take_profit_pct / 100) * 100) / 100;
     log.push(`protect ${p.symbol}: stop covers ${stopQty}/${qty}`);
     if (env.dryRun) continue;
-    for (const o of sells) await alpaca.cancelOrder(o.id);
-    await waitNoOpenSells(p.symbol);
-    if (cur > 0 && cur <= stop) {
-      await alpaca.submitOrder({ symbol: p.symbol, qty: String(qty), side: "sell", type: "market", time_in_force: "day", client_order_id: `${p.symbol}-stopout-${Date.now()}` });
-      await q(`UPDATE trades SET status='closing', sell_reason=COALESCE(sell_reason,'stop') WHERE symbol=$1 AND status='open'`, [p.symbol]);
-    } else {
-      await alpaca.submitOrder({
-        symbol: p.symbol, qty: String(Math.floor(qty)), side: "sell", type: "limit", time_in_force: "gtc", order_class: "oco",
-        take_profit: { limit_price: String(Math.max(target, Math.round((cur + 0.05) * 100) / 100)) }, stop_loss: { stop_price: String(stop) },
-        client_order_id: `${p.symbol}-oco-${Date.now()}`,
-      });
+    for (const o of sells) await alpaca.cancelOrder(o.id).catch(() => {});
+    if (!(await waitNoOpenSells(p.symbol))) { log.push(`protect ${p.symbol}: existing sell orders not yet cancelled, retry next run`); continue; }
+    try {
+      if (cur > 0 && cur <= stop) {
+        await alpaca.submitOrder({ symbol: p.symbol, qty: String(qty), side: "sell", type: "market", time_in_force: "day", client_order_id: `${p.symbol}-stopout-${Date.now()}` });
+        await q(`UPDATE trades SET status='closing', sell_reason=COALESCE(sell_reason,'stop') WHERE symbol=$1 AND status='open'`, [p.symbol]);
+      } else {
+        await alpaca.submitOrder({
+          symbol: p.symbol, qty: String(Math.floor(qty)), side: "sell", type: "limit", time_in_force: "gtc", order_class: "oco",
+          take_profit: { limit_price: String(Math.max(target, Math.round((cur + 0.05) * 100) / 100)) }, stop_loss: { stop_price: String(stop) },
+          client_order_id: `${p.symbol}-oco-${Date.now()}`,
+        });
+      }
+    } catch (e) {
+      // Alpaca refuses when the shares are already reserved by a sell order: that order is the protection. Not a failure.
+      if (!isQtyHeld(e)) throw e;
+      log.push(`protect ${p.symbol}: shares already reserved by an existing sell order at Alpaca, left as is`);
     }
   }
 }
 
 async function waitNoOpenSells(symbol: string): Promise<boolean> {
   for (let i = 0; i < 10; i++) {
-    const open = await alpaca.orders({ status: "open", symbols: symbol, nested: false });
-    if (!open.some((o) => o.side === "sell")) return true;
+    if (!(await liveSells(symbol)).length) return true;
     await new Promise((r) => setTimeout(r, 800));
   }
   return false;
@@ -237,8 +272,7 @@ export async function exitPosition(args: { symbol: string; qty: number; reason: 
   if (env.dryRun) { log.push(`DRY_RUN: would sell ${qty} ${symbol} (${reason})`); return true; }
   const clientId = exitClientId(tradeDate, symbol, tradeId ?? 0, reason === "trim" ? "trim" : "sell");
   if (await alpaca.orderByClientId(clientId)) { log.push(`sell ${symbol} already sent`); return true; }
-  const open = await alpaca.orders({ status: "open", symbols: symbol, nested: false });
-  for (const o of open.filter((o) => o.side === "sell")) await alpaca.cancelOrder(o.id);
+  for (const o of await liveSells(symbol)) await alpaca.cancelOrder(o.id).catch(() => {});
   if (!(await waitNoOpenSells(symbol))) { log.push(`sell ${symbol}: legs not confirmed cancelled, retry next run`); return false; }
   try {
     await alpaca.submitOrder({ symbol, qty: String(Math.floor(qty)), side: "sell", type: "market", time_in_force: "day", client_order_id: clientId });

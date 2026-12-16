@@ -9,11 +9,23 @@ const usd = (x: number) => (x < 0 ? "-" : "") + "$" + Math.abs(x).toLocaleString
 const pct = (x: number) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}%`;
 const num = (x: unknown) => (x == null ? 0 : Number(x));
 
+/**
+ * Start of the period this report covers: the previous report's time.
+ * The job claims today's report row (done_at = now) BEFORE calling sendReport, so rows from the last
+ * hour are ignored; otherwise "since" would equal now and every section would be empty.
+ * Falls back to 24 hours when there is no earlier report, and never looks back more than 4 days.
+ */
+export async function reportSince(): Promise<string> {
+  const r = await one<{ t: string }>(
+    `SELECT GREATEST(COALESCE(MAX(done_at), now() - interval '24 hours'), now() - interval '4 days')::text AS t
+       FROM daily_tasks WHERE task IN ('report','closing_report') AND done_at < now() - interval '1 hour'`);
+  return r!.t;
+}
+
 /** Build and send the evening report. `kind` = daily | closing. Returns the subject. */
 export async function sendReport(args: { rules: Rules; rulesVersion: number; kind: "daily" | "closing"; now: Date; aiHealthy: boolean | null; dashboardUrl?: string; onlyTo?: string }) {
   const { rules, rulesVersion, kind, now, aiHealthy } = args;
-  const since = await one<{ t: string }>(`SELECT COALESCE(MAX(done_at), now() - interval '24 hours')::text AS t FROM daily_tasks WHERE task IN ('report','closing_report')`);
-  const sinceT = since!.t;
+  const sinceT = await reportSince();
 
   const acct = await alpaca.account();
   const equity = num(acct.equity), cash = num(acct.cash), lastEq = num(acct.last_equity);
@@ -43,6 +55,8 @@ export async function sendReport(args: { rules: Rules; rulesVersion: number; kin
   const subject = `Anchorline pilot, ${dateLabel}: ${kind === "closing" ? "closing report, " : ""}bought ${bought.length}, sold ${sold.length}`;
   const L: string[] = [];
   L.push(env.dryRun ? "NOTE: the system is in DRY RUN mode. No orders are being sent to Alpaca.\n" : "");
+  const sinceLabel = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(sinceT.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00")));
+  L.push(`Covers everything since the last report (${sinceLabel} IST).\n`);
   L.push(`1. PORTFOLIO`);
   L.push(`Value ${usd(equity)} | since yesterday ${pct(lastEq ? (equity / lastEq - 1) * 100 : 0)} | since start ${pct((equity / startEq - 1) * 100)}` +
     (spyNow && spyStart ? ` | S&P 500 (SPY) since start ${pct((spyNow / spyStart - 1) * 100)}` : ""));

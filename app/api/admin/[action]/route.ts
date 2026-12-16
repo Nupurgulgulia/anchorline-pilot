@@ -6,7 +6,9 @@ import { q } from "@/lib/db";
 import { env } from "@/lib/env";
 import { sendMail, alertTeam } from "@/lib/mail";
 import { orderProbe, buyPreview } from "@/lib/probe";
-import { sendReport } from "@/lib/report";
+import { sendReport, reportSince } from "@/lib/report";
+import { alpaca } from "@/lib/alpaca";
+import { liveSellOrders, stopCoverage } from "@/lib/engine";
 import { getActiveRules } from "@/lib/rules";
 import { cronCheck, cronSetup } from "@/lib/cronjob";
 
@@ -49,6 +51,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       const r = await sendReport({ rules, rulesVersion: version, kind: "daily", now: new Date(), aiHealthy: true, dashboardUrl: process.env.PUBLIC_URL, onlyTo });
       return Response.json({ ok: true, subject: r.subject, sent_to: r.to });
     }
+    if (action === "protection") {
+      // Read-only: for each position, the stop coverage the old check saw (open orders, no legs) vs the new one (legs included).
+      const after = new Date(Date.now() - 10 * 86400000).toISOString();
+      const [positions, flatOpen, nestedOpen, recent] = await Promise.all([
+        alpaca.positions(), alpaca.orders({ status: "open", nested: false }), alpaca.orders({ status: "open", nested: true }), alpaca.orders({ status: "all", nested: true, after }),
+      ]);
+      const live = liveSellOrders([...nestedOpen, ...recent]);
+      return Response.json({ ok: true, positions: positions.map((p) => {
+        const oldSells = flatOpen.filter((o) => o.symbol === p.symbol && o.side === "sell");
+        const newSells = live.filter((o) => o.symbol === p.symbol);
+        return { symbol: p.symbol, qty: Number(p.qty), old_check_stop_qty: stopCoverage(oldSells), new_check_stop_qty: stopCoverage(newSells),
+          live_sell_orders: newSells.map((o) => `${o.type} ${o.status} qty ${o.qty}${o.stop_price ? " stop " + o.stop_price : ""}${o.limit_price ? " limit " + o.limit_price : ""}`) };
+      }) });
+    }
+    if (action === "report_since") return Response.json({ ok: true, since: await reportSince() });
     if (action === "alert") {
       await alertTeam(`test-${Date.now()}`, "Test alert (no action needed)", "This is a test of the Anchorline team alert. Nothing is wrong.");
       return Response.json({ ok: true, sent_to: "ALERT_TO" });
