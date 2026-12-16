@@ -155,6 +155,9 @@ Each action is a POST to `/api/admin/<action>` with `Authorization: Bearer $JOB_
 | `protection` | Read-only: stop-loss coverage of every position, legs included |
 | `trade_links` | Read-only: the news link each trade shows, and whether it opens now |
 | `fix_news_link` | Replaces one trade's news link (`?symbol=&from=&to=`), only if exactly one trade has the old link and the new one opens |
+| `exit_preview` | Read-only: what the time-exit rules would sell at the morning or late slot (`?slot=`), and why |
+| `report_html` | Read-only: the evening report as it would be sent now |
+| `quote_misses` | Read-only: stories rejected for "quote not found" and where the match broke |
 | `report_since` | Read-only: the time the next evening report will cover from |
 
 Jobs can also be run by hand: `GET /api/jobs/tick|inbox|health?wait=1` with the same header.
@@ -163,8 +166,8 @@ Jobs can also be run by hand: `GET /api/jobs/tick|inbox|health?wait=1` with the 
 
 ```
 npm install
-npm test          # 195 unit tests in 16 files (rules, scoring, sizing, exits and retries, trims, learning, mail filter, inbox,
-                  #   email conditions, report, links, protection, sell-by, health line, family privacy, cron plan)
+npm test          # 212 unit tests in 17 files (rules, scoring, sizing, exits and retries, trims, learning, mail filter, inbox,
+                  #   email conditions, report, links, protection, sell-by, health line, family privacy, quote check, cron plan)
 npm run build
 ```
 
@@ -180,12 +183,15 @@ Code layout:
 
 ## Known limits
 
-- **Press-release and government feeds.** Their sources and trust levels are set up, but no feed fetches them yet. Today's news comes from Benzinga and SEC 8-K filings.
+In plain English, the things a reader should know:
+
+- **The real stop can be 1.5 to 3% below the price paid.** The stop-loss is set 3% below the order (limit) price. The order price is the most the system will pay, and the actual purchase price is often a little lower, so the stop usually sits about 1.5–3% below the price paid. This is disclosed, not changed.
+- **Two trades can come from one story.** One piece of news can name two companies, for example the buyer and the company being bought (AstraZeneca and Rhythm Pharmaceuticals on 15 Dec). Each is scored and checked on its own, so both can be bought.
+- **News comes from two places only:** Alpaca's news feed (Benzinga) and SEC 8-K filings. Press-release wires and government sites are set up as sources with trust levels, but nothing fetches them yet.
+- **The quote must appear word for word.** The AI has to quote the article exactly. Only formatting is evened out (HTML codes, spaces and line breaks, quote-mark and dash styles, table separators). If the AI drops a bracket such as "(NYSE: CVI)" or changes a word, the story is rejected even when the news is real.
 - **Talks versus deals.** The AI can score "in talks to acquire" news as a takeover. The confidence score and the second-source rule limit this. Karthik can ban rumour-based buys by email.
-- **Stop width.** The stop-loss is set 3% below the order (limit) price, not the fill. The fill is often a little lower, so the real stop is usually about 1.5–3% below the price paid. This is disclosed, not changed.
-- **News links come from the feed.** The link shown is the address the news provider gave. It is replaced by a headline search only if the system's own check found that it does not open. A provider can give a working address that is a list page rather than the article. This happened once (BA: PR Newswire's "contracts" list page). It was corrected by hand to Boeing's own release with the guarded admin action `fix_news_link`, which only accepts a link that opens. The trade note keeps the old link.
-- **Failed exits are retried, not forced.** If a time exit cannot cancel the stop and target first, nothing is sold that run (the stop stays at Alpaca). The next run, every 5 minutes, tries again. New buys only wait for the first morning exit attempt.
-- **Free-text conditions use the AI.** A condition Karthik writes in his own words is checked by the AI before each buy (once per stock per day, cached) and can block buys. If the AI is unsure, the buy is not made. General requests like "be more careful" become a concrete rule instead: a higher entry bar and two agreeing sources.
-- **News source hiccups.** An SEC request that times out or gets a 429/5xx is retried once after 1.5 s. If one news source still fails, the run carries on with the other and the team is alerted only after 3 failed runs in a row (about 15 minutes). If both sources fail in the same run, the alert goes out at once.
-- **Health line.** The dashboards say "running normally" only when the last run is under 40 minutes old, the AI reader's last check passed and the inbox was checked in the last 90 minutes.
+- **News links come from the feed.** The link shown is the address the news provider gave, replaced by a headline search only if the system's own check found it does not open. A provider can give a working address that is a list page; this happened once (BA) and was corrected by hand to Boeing's own release with the guarded admin action `fix_news_link`.
+- **Failed exits are retried, not forced.** If a time exit cannot cancel the stop and target first, nothing is sold that run (the stop stays at Alpaca) and the next run, 5 minutes later, tries again. 30 minutes before the close, anything still held on its last allowed day is sold and the team is emailed.
+- **Free-text conditions use the AI.** A condition Karthik writes in his own words is checked by the AI before each buy (once per stock per day) and can block buys. General requests like "be more careful" become a concrete rule instead.
+- **News source hiccups.** A slow SEC request is retried once. One source failing alerts the team only after 3 failed runs in a row; both failing alerts at once.
 - **Not investment advice.** Paper trading only.
