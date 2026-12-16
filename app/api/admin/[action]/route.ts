@@ -67,6 +67,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
           live_sell_orders: newSells.map((o) => `${o.type} ${o.status} qty ${o.qty}${o.stop_price ? " stop " + o.stop_price : ""}${o.limit_price ? " limit " + o.limit_price : ""}`) };
       }) });
     }
+    if (action === "fix_news_link") {
+      // Correct one trade's news link when the feed gave a page that is not the article (e.g. a list page).
+      // Guarded: exactly one trade for the symbol must have the old link, and the new link must be https and open.
+      const sp = new URL(req.url).searchParams;
+      const symbol = (sp.get("symbol") ?? "").toUpperCase(), from = sp.get("from") ?? "", to = sp.get("to") ?? "";
+      if (!symbol || !from || !/^https:\/\/[^\s]+$/.test(to)) return Response.json({ ok: false, error: "need symbol, from and an https to" }, { status: 400 });
+      const rows = await q<{ id: number }>(`SELECT id FROM trades WHERE symbol=$1 AND news_url=$2 AND status NOT IN ('failed','cancelled')`, [symbol, from]);
+      if (rows.length !== 1) return Response.json({ ok: false, error: `expected exactly one ${symbol} trade with that link, found ${rows.length}` }, { status: 409 });
+      if (!(await linkOpens(to))) return Response.json({ ok: false, error: "the new link does not open" }, { status: 422 });
+      const id = rows[0].id;
+      await q(`UPDATE trades SET news_url=$2, note = COALESCE(note,'') || $3, updated_at=now() WHERE id=$1`,
+        [id, to, ` news link corrected (feed gave a list page: ${from});`]);
+      const items = await q<{ id: number }>(`UPDATE news_items SET url=$2, link_ok=true WHERE url=$1 RETURNING id`, [from, to]);
+      return Response.json({ ok: true, trade_id: id, news_items_updated: items.length, from, to });
+    }
     if (action === "trade_links") {
       // Read-only: the link each trade shows on the dashboards and in the report, and whether it opens right now.
       const rows = await q<{ symbol: string; status: string; news_url: string; headline: string | null; link_ok: boolean | null }>(
