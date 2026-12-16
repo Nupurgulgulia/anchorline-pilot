@@ -63,7 +63,7 @@ export async function sendReport(args: { rules: Rules; rulesVersion: number; kin
   L.push(`Cash ${usd(cash)} (${((cash / equity) * 100).toFixed(1)}%). Completed trades so far: ${completed?.n ?? 0}.`);
   L.push(`\n2. BOUGHT`);
   if (!bought.length) L.push("Nothing was bought.");
-  for (const b of bought) L.push(`- ${b.symbol}: ${b.qty_filled || b.qty_planned} shares at ${b.buy_price ?? b.limit_price}${b.status === "dry_run" ? " (dry run)" : ""}. ${b.reason}\n  News: ${b.news_url}`);
+  for (const b of bought) L.push(`- ${b.symbol}: ${b.qty_filled || b.qty_planned} shares at $${num(b.buy_price ?? b.limit_price).toFixed(2)}${b.status === "dry_run" ? " (dry run)" : ""}. ${b.reason}\n  News: ${b.news_url}`);
   L.push(`\n3. SOLD`);
   if (!sold.length) L.push("Nothing was sold.");
   for (const s of sold) L.push(`- ${s.symbol}: ${usd(num(s.pnl_usd))} (${pct(num(s.pnl_pct))}), reason: ${s.sell_reason}`);
