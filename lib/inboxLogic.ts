@@ -86,6 +86,37 @@ function parseBool(v: string): boolean | null {
   return null;
 }
 
+/** Conditions compare equal ignoring case, spacing and trailing punctuation. */
+export const normCondition = (t: string) => t.toLowerCase().replace(/\s+/g, " ").replace(/[.!;,\s]+$/, "").trim();
+
+/** "1) no biotech  2) avoid penny stocks" */
+export function listConditions(texts: string[]): string {
+  return texts.length ? texts.map((t, i) => `${i + 1}) "${t}"`).join("  ") : "none";
+}
+
+/**
+ * Which single condition an email means. By number ("2", "#2", "condition 2") or by whole words/phrase
+ * ("tech" matches "no tech stocks" but not "no biotech"). Zero or several matches -> refused, listing what exists.
+ */
+export function matchCondition(texts: string[], value: string): number {
+  const v = value.trim();
+  const existing = `Conditions in force: ${listConditions(texts)}.`;
+  if (!v) throw new Error(`say which condition to remove (by its number or its words). ${existing}`);
+  const num = /^(?:condition\s*|no\.?\s*|#)?(\d{1,2})$/i.exec(v);
+  if (num) {
+    const i = Number(num[1]) - 1;
+    if (i < 0 || i >= texts.length) throw new Error(`there is no condition ${num[1]}. ${existing}`);
+    return i;
+  }
+  const exact = texts.findIndex((t) => normCondition(t) === normCondition(v));
+  if (exact >= 0) return exact;
+  const phrase = new RegExp(`(^|[^a-z0-9])${normCondition(v).replace(/[.*+?^${}()|[\]\\]/g, "\\export interface ApplyResult {")}([^a-z0-9]|$)`, "i");
+  const hits = texts.map((t, i) => (phrase.test(t) ? i : -1)).filter((i) => i >= 0);
+  if (hits.length === 1) return hits[0];
+  if (!hits.length) throw new Error(`no condition matches "${v}", so nothing was removed. ${existing}`);
+  throw new Error(`"${v}" matches ${hits.length} conditions, so nothing was removed; say which one by number. ${existing}`);
+}
+
 export interface ApplyResult { rules: Rules; changes: string[]; refused: string[] }
 
 /** Apply operations one at a time; each must leave the rules valid, otherwise it is refused and undone. */
@@ -106,8 +137,8 @@ export function applyOperations(current: Rules, ops: Operation[], ctx: { now: Da
     const v = validateRules(next);
     if (!v.ok) { refused.push(`${label}: refused, it would break a hard limit (${v.problems.join("; ")})`); continue; }
     if (JSON.stringify(v.rules) === JSON.stringify(rules)) { changes.push(`${label}: already in force`); continue; }
+    changes.push(describe(o, rules, v.rules));
     rules = v.rules;
-    changes.push(describe(o));
   }
   return { rules, changes, refused };
 }
@@ -146,12 +177,13 @@ function applyOne(r: Rules, o: Operation, ctx: { now: Date; emailId: number | nu
   if (f === "custom_conditions") {
     if (o.op === "clear") return { ...r, custom_conditions: [] };
     if (o.op === "remove") {
-      const keep = r.custom_conditions.filter((c) => !c.text.toLowerCase().includes(o.value.toLowerCase().trim()));
-      if (keep.length === r.custom_conditions.length) throw new Error("no matching condition in force");
-      return { ...r, custom_conditions: keep };
+      const idx = matchCondition(r.custom_conditions.map((c) => c.text), o.value);
+      return { ...r, custom_conditions: r.custom_conditions.filter((_, i) => i !== idx) };
     }
-    if (!o.value.trim()) throw new Error("empty condition");
-    return { ...r, custom_conditions: [...r.custom_conditions, { text: o.value.trim().slice(0, 500), added_at: ctx.now.toISOString(), email_id: ctx.emailId }] };
+    const text = o.value.trim().slice(0, 500);
+    if (!text) throw new Error("empty condition");
+    if (r.custom_conditions.some((c) => normCondition(c.text) === normCondition(text))) return r;   // stored once
+    return { ...r, custom_conditions: [...r.custom_conditions, { text, added_at: ctx.now.toISOString(), email_id: ctx.emailId }] };
   }
   // list fields
   const norm = (v: string) => {
@@ -170,14 +202,18 @@ function applyOne(r: Rules, o: Operation, ctx: { now: Date; emailId: number | nu
   return { ...r, [f]: [...new Set([...list, ...items])] } as Rules;
 }
 
-function describe(o: Operation): string {
+function describe(o: Operation, before?: Rules, after?: Rules): string {
   switch (o.field) {
     case "max_position_pct": return `per-stock cap set to ${o.value}% (new buys at most cap minus 1 point; holdings above cap minus 0.5 point are trimmed)`;
     case "buying_paused": return parseBool(o.value) ? "new buying paused (exits and stop-losses continue)" : "buying resumed";
     case "sell_all": return parseBool(o.value) ? "sell everything: all positions will be sold at the next trading window, then buying stays paused" : "sell-everything request cancelled";
     case "banned_sectors": return `${o.op} banned sector(s): ${o.value}`;
     case "banned_symbols": return `${o.op} banned stock(s): ${o.value}`;
-    case "custom_conditions": return o.op === "add" ? `new condition checked before every buy: "${o.value}"` : `${o.op} condition(s) ${o.value}`;
+    case "custom_conditions": {
+      if (o.op === "add") return `new condition checked before every buy: "${o.value.trim()}"`;
+      const gone = (before?.custom_conditions ?? []).filter((c) => !(after?.custom_conditions ?? []).some((x) => x.text === c.text)).map((c) => `"${c.text}"`);
+      return o.op === "clear" ? `all conditions removed (${gone.join(", ") || "none"})` : `condition removed: ${gone.join(", ")}`;
+    }
     default: return `${o.field.replace(/_/g, " ")} ${o.op === "set" ? "set to" : o.op} ${o.value}`.trim();
   }
 }
