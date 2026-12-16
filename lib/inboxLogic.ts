@@ -145,7 +145,7 @@ export function applyOperations(current: Rules, ops: Operation[], ctx: { now: Da
   const changes: string[] = [];
   const refused: string[] = [];
   for (const o of ops) {
-    const label = `${o.op} ${o.field}${o.value ? ` = ${o.value}` : ""}`;
+    const label = `${o.op} ${o.field.replace(/_/g, " ")}${o.value ? ` to ${o.value}` : ""}`;
     if (!(EDITABLE_FIELDS as readonly string[]).includes(o.field)) { refused.push(`${label}: not something email can change`); continue; }
     let next: Rules;
     if (o.field === "custom_conditions" && o.op === "add" && isVagueCaution(o.value)) {
@@ -179,7 +179,10 @@ function applyOne(r: Rules, o: Operation, ctx: { now: Date; emailId: number | nu
     const n = parseNumber(o.value);
     if (n === null || !Number.isFinite(n)) throw new Error(`"${o.value}" is not a number`);
     const val = kind === "int" ? Math.round(n) : n;
-    if (f === "max_position_pct") return withPositionCap(r, val);
+    if (f === "max_position_pct") {
+      if (val < 1.5 || val > 20) throw new Error(`the per-stock cap must be at least 1.5% and at most 20% of the portfolio, so ${fmtPct(val)} was not applied. The cap stays at ${fmtPct(r.max_position_pct)}`);
+      return withPositionCap(r, val);
+    }
     if (f === "max_hold_days") return { ...r, max_hold_days: val, normal_exit_day: Math.min(r.normal_exit_day, val) };
     if (f === "position_pct" && val > DEFAULT_RULES.position_pct) throw new Error(`position size above ${DEFAULT_RULES.position_pct}% is not allowed`);
     if (f === "min_confidence" && val > 1) return { ...r, min_confidence: val / 100 };   // "75%" -> 0.75
@@ -230,9 +233,15 @@ function applyOne(r: Rules, o: Operation, ctx: { now: Date; emailId: number | nu
   return { ...r, [f]: [...new Set([...list, ...items])] } as Rules;
 }
 
+/** 5 -> "5%", 2.5 -> "2.5%" (never "5%%"). */
+function fmtPct(n: number): string { return `${Math.round(n * 100) / 100}%`; }
+
 function describe(o: Operation, before?: Rules, after?: Rules): string {
   switch (o.field) {
-    case "max_position_pct": return `per-stock cap set to ${o.value}% (new buys at most cap minus 1 point; holdings above cap minus 0.5 point are trimmed)`;
+    case "max_position_pct": {
+      const cap = after?.max_position_pct ?? parseNumber(o.value) ?? 0;
+      return `per-stock cap set to ${fmtPct(cap)} (new buys at most ${fmtPct(cap - 1)}; holdings above ${fmtPct(cap - 0.5)} are trimmed back)`;
+    }
     case "buying_paused": return parseBool(o.value) ? "new buying paused (exits and stop-losses continue)" : "buying resumed";
     case "sell_all": return parseBool(o.value) ? "sell everything: all positions will be sold at the next trading window, then buying stays paused" : "sell-everything request cancelled";
     case "banned_sectors": return `${o.op} banned sector(s): ${o.value}`;

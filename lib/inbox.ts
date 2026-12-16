@@ -52,8 +52,15 @@ async function parse(source: Buffer | string): Promise<Parsed> {
 export function newPartOf(text: string): string {
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
-  for (const l of lines) {
-    if (/^On .+wrote:\s*$/.test(l) || /^-{2,}\s*Original Message/i.test(l) || /^From: .+/.test(l) && out.length > 0) break;
+  for (let k = 0; k < lines.length; k++) {
+    const l = lines[k];
+    const next = (lines[k + 1] ?? "").trim();
+    // Everything after a reply or forward marker is older mail, not a new instruction.
+    if (/^\s*On .+wrote:\s*$/.test(l) || (/^\s*On .*\d/.test(l) && /wrote:\s*$/.test(next))) break;   // Gmail (also when wrapped)
+    if (/^\s*-{2,}\s*(Original Message|Forwarded message)/i.test(l)) break;
+    if (/^\s*Begin forwarded message:?\s*$/i.test(l)) break;                                          // Apple Mail
+    if (/^\s*_{8,}\s*$/.test(l) && /^(From|Sent|To):/i.test(next)) break;                             // Outlook separator
+    if (/^\s*From: .+/.test(l) && out.some((x) => x.trim())) break;                                     // unmarked top-post header
     if (/^\s*>/.test(l)) continue;
     out.push(l);
   }
