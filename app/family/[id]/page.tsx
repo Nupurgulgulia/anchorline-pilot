@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { loadDashboard } from "@/lib/dashboard";
-import { FAMILIES, familyViews, sellReasonText, CATEGORY_LABEL } from "@/lib/families";
+import { familyViews, sellReasonText, CATEGORY_LABEL } from "@/lib/families";
+import { familyForRequest, familyTokens } from "@/lib/familyAccess";
 import { Page, Stats, Section, Table, NewsLink, money, pct, ist, tone } from "../../ui";
 import { RiskBadge, LimitLine } from "../shared";
 
@@ -8,9 +9,10 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Anchorline pilot · Your family's portfolio" };
 
 /** One family's own view: only its own slice, nothing about the other families. */
-export default async function FamilyPortfolio({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const f = FAMILIES.find((x) => String(x.id) === id);
+export default async function FamilyPortfolio({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ k?: string | string[] }> }) {
+  const [{ id }, { k }] = await Promise.all([params, searchParams]);
+  // Only with this family's own access key; anything else looks exactly like a page that does not exist.
+  const f = familyForRequest(id, k, await familyTokens());
   if (!f) notFound();
   const d = await loadDashboard();
   const v = familyViews(d, sellReasonText).views.find((x) => x.family.id === f.id)!;
@@ -102,7 +104,7 @@ export default async function FamilyPortfolio({ params }: { params: Promise<{ id
           : <div className="empty">No activity yet.</div>}
       </Section>
       </div>
-      <div style={{ fontSize: 13, marginTop: 6 }}><a href="/family">← All family portfolios</a></div>
+      <div style={{ fontSize: 13, marginTop: 6 }}><a href="/family">← About the family portfolios</a></div>
     </Page>
   );
 }
