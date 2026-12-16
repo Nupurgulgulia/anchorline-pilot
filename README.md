@@ -5,7 +5,7 @@ A news-driven trading pilot for Anchorline Capital. It reads US company news, de
 **Who decides what:** the AI only reads the news and returns structured data. Plain code then applies the rules, sizes each trade and places the orders. The AI can never place an order, change a rule or see a key.
 
 - Live app: https://anchorline-pilot-mesa-8ce2.vercel.app
-- Dashboards: [/karthik](https://anchorline-pilot-mesa-8ce2.vercel.app/karthik) (everything), [/family](https://anchorline-pilot-mesa-8ce2.vercel.app/family) (a portfolio card for each of the 14 families, plus `/family/1` … `/family/14`, one page per family for its point of contact), [/anand](https://anchorline-pilot-mesa-8ce2.vercel.app/anand) (summary). No login. All three are read-only.
+- Dashboards: [/karthik](https://anchorline-pilot-mesa-8ce2.vercel.app/karthik) (everything), [/family](https://anchorline-pilot-mesa-8ce2.vercel.app/family) (how the 14 family portfolios work, with totals only, and a link to one representative family's page; each family's own page opens only with its own link, which carries a random key, so the pages cannot be guessed), [/anand](https://anchorline-pilot-mesa-8ce2.vercel.app/anand) (summary). No login. All three are read-only.
 
 ---
 
@@ -58,7 +58,8 @@ The brief says Anchorline manages the savings of 14 families, but gives no names
 - Each trade is split between the families whose preferences allow it, in proportion to the money each committed.
 - No family ever holds more than its own money. If the eligible families are fully invested, the rest goes to the others, and this is flagged on the page.
 - A stock's industry comes from its SEC record.
-- The family figures always add up to the account. The /family page shows this check.
+- The family figures always add up to the account.
+- Privacy: /family shows no family's holdings or amounts. Each family's page (`/family/N?k=<key>`) opens only with that family's own key (32 random characters, created once and stored in the database, never in git); without it the page reports "not found". No logins or passwords.
 
 ## Karthik's emails (rule changes)
 
@@ -166,8 +167,10 @@ Jobs can also be run by hand: `GET /api/jobs/tick|inbox|health?wait=1` with the 
 
 ```
 npm install
-npm test          # 212 unit tests in 17 files (rules, scoring, sizing, exits and retries, trims, learning, mail filter, inbox,
-                  #   email conditions, report, links, protection, sell-by, health line, family privacy, quote check, cron plan)
+npm test          # 243 unit tests in 21 files (rules, scoring, sizing, exits and retries, exit day count, overdue watchdog, trims,
+                  #   learning, mail filter, inbox and email safety, email conditions, report, links, protection, sell-by,
+                  #   health line, family privacy and access keys, quote check, date format, cron plan)
+# Safe manual checks that change no live rules: scripts/safe-tests.md
 npm run build
 ```
 
