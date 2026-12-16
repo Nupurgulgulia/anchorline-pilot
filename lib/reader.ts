@@ -1,4 +1,4 @@
-import { EVENT_TYPES, type AiReading } from "./scoring";
+import { decodeEntities, EVENT_TYPES, type AiReading } from "./scoring";
 import { geminiJson } from "./gemini";
 
 export interface NewsForAi { id: number; source: string; headline: string; body: string; symbols: string[]; published_at: string; }
@@ -72,7 +72,7 @@ export async function readNewsBatch(items: NewsForAi[]): Promise<Map<number, (Ai
   const user = items.map((n) =>
     `<article news_id="${n.id}" source="${n.source}" published="${n.published_at}" symbols="${n.symbols.join(",")}">\n` +
     `HEADLINE: ${n.headline.replace(/<\/?article/gi, "")}\n` +
-    `${n.body.slice(0, 3500).replace(/<\/?article/gi, "")}\n</article>`).join("\n\n");
+    `${decodeEntities(n.body).slice(0, 3500).replace(/<\/?article/gi, "")}\n</article>`).join("\n\n");
   const res = await geminiJson<{ readings: (AiReading & { news_id: number })[] }>({
     purpose: "read_news", system: SYSTEM, user, schema: SCHEMA, maxOutputTokens: 600 * items.length + 400,
   });

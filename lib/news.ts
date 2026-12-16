@@ -2,7 +2,7 @@ import { alpaca } from "./alpaca";
 import { q } from "./db";
 import { env } from "./env";
 import { kvGet, kvSet } from "./ops";
-import { normaliseText } from "./scoring";
+import { decodeEntities, normaliseText } from "./scoring";
 
 const MAX_BODY = 20_000;
 
@@ -13,7 +13,7 @@ export function stripHtml(html: string): string {
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
     .replace(/&quot;|&#34;/g, '"').replace(/&#39;|&apos;|&#8217;|&rsquo;/g, "'").replace(/&#8220;|&#8221;|&ldquo;|&rdquo;/g, '"')
-    .replace(/&#\d+;/g, " ")
+    .replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (m) => decodeEntities(m))      // hex and other entities (SEC filings keep &#x2019; etc.)
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 }
 

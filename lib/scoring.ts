@@ -29,12 +29,33 @@ export function scoreOf(materiality: number, confidence: number, trust: number, 
   return (materiality / 5) * confidence * trust * eventMult;
 }
 
-/** Normalise text for the quote check: case, whitespace, curly quotes, dashes, HTML entities. */
+const NAMED_ENTITIES: Record<string, string> = {
+  nbsp: " ", amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", rsquo: "\u2019", lsquo: "\u2018", rdquo: "\u201d", ldquo: "\u201c",
+  ndash: "\u2013", mdash: "\u2014", hellip: "...", shy: "", zwj: "", zwnj: "", bull: "\u2022", middot: "\u00b7", reg: "\u00ae", trade: "\u2122", copy: "\u00a9",
+};
+
+/** HTML entities to characters: named (&rsquo;), decimal (&#8217;) and hex (&#x2019;). SEC filings often keep hex ones. */
+export function decodeEntities(s: string): string {
+  return s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (m, e: string) => {
+    if (e[0] === "#") {
+      const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    }
+    return NAMED_ENTITIES[e.toLowerCase()] ?? m;
+  });
+}
+
+/**
+ * Normalise text for the quote check. Only formatting is evened out: HTML tags and entities, case, spaces and line
+ * breaks, quote-mark style, dash style, invisible characters and table separators. The words must still match exactly.
+ */
 export function normaliseText(s: string): string {
-  return s
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;|&#160;/g, " ").replace(/&amp;/g, "&").replace(/&quot;|&#34;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/[‘’‛′]/g, "'").replace(/[“”″]/g, '"').replace(/[–—−]/g, "-")
+  return decodeEntities(s.replace(/<[^>]+>/g, " "))
+    .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, "")                     // soft hyphen, zero-width characters
+    .replace(/[|\u2500-\u257f\u00a6]/g, " ")                                // table separators and box-drawing characters
+    .replace(/[‘’‚‛′‵`´"“”„‟″‶«»‹›＂＇]/g, "'")                            // every quote-mark style -> one
+    .replace(/[‐‑‒–—―−﹘﹣－]/g, "-")                                       // every dash style -> hyphen
+    .replace(/…/g, "...")
     .replace(/\s+/g, " ").trim().toLowerCase();
 }
 
