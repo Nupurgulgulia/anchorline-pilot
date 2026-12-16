@@ -79,7 +79,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       const id = rows[0].id;
       await q(`UPDATE trades SET news_url=$2, note = COALESCE(note,'') || $3, updated_at=now() WHERE id=$1`,
         [id, to, ` news link corrected (feed gave a list page: ${from});`]);
-      const items = await q<{ id: number }>(`UPDATE news_items SET url=$2, link_ok=true WHERE url=$1 RETURNING id`, [from, to]);
+      const items = await q<{ id: number }>(`UPDATE news_items SET url=$2, link_ok=true WHERE url=$1 AND $3 = ANY(symbols) RETURNING id`, [from, to, symbol]);
       return Response.json({ ok: true, trade_id: id, news_items_updated: items.length, from, to });
     }
     if (action === "trade_links") {
