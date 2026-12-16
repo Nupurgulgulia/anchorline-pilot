@@ -11,6 +11,8 @@ import { freshCutoff, sectorOf } from "./news";
 import { prefilterReason, readNewsBatch } from "./reader";
 import { GeminiUnavailable, geminiJson } from "./gemini";
 import { dateIn, ET } from "./time";
+import { createHash } from "node:crypto";
+import { kvGet, kvSet } from "./ops";
 import type { Rules } from "./rules";
 
 const num = (x: unknown) => (x == null ? 0 : Number(x));
@@ -504,8 +506,23 @@ export async function runEntries(args: {
 }
 
 /** Karthik's free-text conditions: the AI judges each trade; code blocks on any doubt or failure. */
+/** Cache key for a free-text condition check: same conditions, same stock, same ET day -> one AI call. */
+export function conditionCacheKey(conditions: string[], symbol: string, day: string): string {
+  const version = createHash("sha1").update(JSON.stringify(conditions)).digest("hex").slice(0, 12);
+  return `condcheck:${version}:${day}:${symbol.toUpperCase()}`;
+}
+
 async function customConditionsClear(rules: Rules, trade: { symbol: string; sector: string | null; headline: string; reason: string }): Promise<boolean> {
   if (!rules.custom_conditions.length) return true;
+  const key = conditionCacheKey(rules.custom_conditions.map((c) => c.text), trade.symbol, dateIn(new Date(), ET));
+  const cached = await kvGet<{ ok: boolean }>(key).catch(() => null);
+  if (cached) return cached.ok;
+  const ok = await customConditionsCheckAi(rules, trade);
+  if (ok !== null) await kvSet(key, { ok }).catch(() => {});        // AI failures are not cached, so they are retried
+  return ok === true;
+}
+
+async function customConditionsCheckAi(rules: Rules, trade: { symbol: string; sector: string | null; headline: string; reason: string }): Promise<boolean | null> {
   try {
     const r = await geminiJson<{ allowed: boolean; doubt: boolean; why: string }>({
       purpose: "custom_condition_check",
@@ -516,6 +533,6 @@ async function customConditionsClear(rules: Rules, trade: { symbol: string; sect
     });
     return r.allowed === true && r.doubt === false;
   } catch {
-    return false;
+    return null;
   }
 }

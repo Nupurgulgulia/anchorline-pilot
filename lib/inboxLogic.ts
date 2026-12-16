@@ -110,11 +110,31 @@ export function matchCondition(texts: string[], value: string): number {
   }
   const exact = texts.findIndex((t) => normCondition(t) === normCondition(v));
   if (exact >= 0) return exact;
-  const phrase = new RegExp(`(^|[^a-z0-9])${normCondition(v).replace(/[.*+?^${}()|[\]\\]/g, "\\export interface ApplyResult {")}([^a-z0-9]|$)`, "i");
+  const escaped = normCondition(v).replace(/[.*+?^${}()|[\]\\]/g, (ch) => "\\" + ch);
+  const phrase = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
   const hits = texts.map((t, i) => (phrase.test(t) ? i : -1)).filter((i) => i >= 0);
   if (hits.length === 1) return hits[0];
   if (!hits.length) throw new Error(`no condition matches "${v}", so nothing was removed. ${existing}`);
   throw new Error(`"${v}" matches ${hits.length} conditions, so nothing was removed; say which one by number. ${existing}`);
+}
+
+/** Highest entry bar email may set (the rules schema maximum). */
+export const MIN_SCORE_MAX = 2;
+
+/**
+ * "Be more careful", "more conservative", "play it safe"... are not checkable conditions. Left as free text they made the
+ * AI doubt every buy and silently froze trading. They map to a concrete rule instead.
+ */
+export function isVagueCaution(text: string): boolean {
+  const t = normCondition(text);
+  if (t.split(" ").length > 8) return false;
+  return /\b(careful|carefully|conservative|conservatively|cautious|cautiously|safer|play it safe|less risk|less risky|reduce risk|lower risk)\b/.test(t)
+    && !/\b(no|avoid|exclude|except|under|over|above|below|sector|stocks? in|biotech|crypto|mining|oil|defen[cs]e)\b/.test(t);
+}
+
+/** The concrete version of "be more careful": entry bar +0.1 (capped) and a second agreeing source for every buy. */
+export function cautionRules(r: Rules): Rules {
+  return { ...r, min_score: Math.round(Math.min(r.min_score + 0.1, MIN_SCORE_MAX) * 100) / 100, require_two_sources: true };
 }
 
 export interface ApplyResult { rules: Rules; changes: string[]; refused: string[] }
@@ -128,6 +148,14 @@ export function applyOperations(current: Rules, ops: Operation[], ctx: { now: Da
     const label = `${o.op} ${o.field}${o.value ? ` = ${o.value}` : ""}`;
     if (!(EDITABLE_FIELDS as readonly string[]).includes(o.field)) { refused.push(`${label}: not something email can change`); continue; }
     let next: Rules;
+    if (o.field === "custom_conditions" && o.op === "add" && isVagueCaution(o.value)) {
+      const v = validateRules(cautionRules(rules));
+      if (!v.ok) { refused.push(`"${o.value.trim()}": refused, it would break a hard limit (${v.problems.join("; ")})`); continue; }
+      changes.push(`"${o.value.trim()}" was applied as a concrete rule: the entry score bar went from ${rules.min_score.toFixed(2)} to ${v.rules.min_score.toFixed(2)}` +
+        `${v.rules.min_score === rules.min_score ? " (already at its maximum)" : ""}, and every buy now needs a second news source to agree. It was not stored as a free-text condition.`);
+      rules = v.rules;
+      continue;
+    }
     try {
       next = applyOne(rules, o, ctx);
     } catch (e) {
@@ -210,7 +238,7 @@ function describe(o: Operation, before?: Rules, after?: Rules): string {
     case "banned_sectors": return `${o.op} banned sector(s): ${o.value}`;
     case "banned_symbols": return `${o.op} banned stock(s): ${o.value}`;
     case "custom_conditions": {
-      if (o.op === "add") return `new condition checked before every buy: "${o.value.trim()}"`;
+      if (o.op === "add") return `new condition: "${o.value.trim()}". From now on the AI checks it before every buy, and any buy it thinks might break it (or is unsure about) is not made, so this condition can block buys`;
       const gone = (before?.custom_conditions ?? []).filter((c) => !(after?.custom_conditions ?? []).some((x) => x.text === c.text)).map((c) => `"${c.text}"`);
       return o.op === "clear" ? `all conditions removed (${gone.join(", ") || "none"})` : `condition removed: ${gone.join(", ")}`;
     }
