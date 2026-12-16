@@ -68,8 +68,8 @@ export async function buildReportData(args: { rules: Rules; rulesVersion: number
     learnedNet.set(k, { kind: l.kind, key: l.key, oldValue: prev ? prev.oldValue : num(l.old_value), newValue: num(l.new_value) });
   }
 
-  const dashboard = args.dashboardUrl || process.env.PUBLIC_URL
-    || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null);
+  // The dashboard address the team uses (PUBLIC_URL overrides it if set).
+  const dashboard = args.dashboardUrl || process.env.PUBLIC_URL || "https://anchorline-pilot-mesa-8ce2.vercel.app";
 
   return {
     kind, dateLabel: istLabel(now, false), sinceLabel: istLabel(pgTime(sinceT), true), dryRun: env.dryRun,
