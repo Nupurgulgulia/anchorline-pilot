@@ -152,6 +152,9 @@ Each action is a POST to `/api/admin/<action>` with `Authorization: Bearer $JOB_
 | `preview` | Shows what the next buy run would do, without orders or database writes |
 | `testmail`, `report`, `alert` | Send test emails |
 | `requeue` | Re-reads news items that produced no signals |
+| `protection` | Read-only: stop-loss coverage of every position, legs included |
+| `trade_links` | Read-only: the news link each trade shows, and whether it opens now |
+| `report_since` | Read-only: the time the next evening report will cover from |
 
 Jobs can also be run by hand: `GET /api/jobs/tick|inbox|health?wait=1` with the same header.
 
@@ -159,7 +162,8 @@ Jobs can also be run by hand: `GET /api/jobs/tick|inbox|health?wait=1` with the 
 
 ```
 npm install
-npm test          # 120 unit tests (rules, scoring, sizing, exits, learning, mail filter, inbox, cron plan)
+npm test          # 191 unit tests in 16 files (rules, scoring, sizing, exits and retries, trims, learning, mail filter, inbox,
+                  #   email conditions, report, links, protection, sell-by, health line, family privacy, cron plan)
 npm run build
 ```
 
@@ -177,4 +181,9 @@ Code layout:
 
 - **Press-release and government feeds.** Their sources and trust levels are set up, but no feed fetches them yet. Today's news comes from Benzinga and SEC 8-K filings.
 - **Talks versus deals.** The AI can score "in talks to acquire" news as a takeover. The confidence score and the second-source rule limit this. Karthik can ban rumour-based buys by email.
+- **Stop width.** The stop-loss is set 3% below the order (limit) price, not the fill. The fill is often a little lower, so the real stop is usually about 1.5–3% below the price paid. This is disclosed, not changed.
+- **News links come from the feed.** The link shown is the address the news provider gave. It is replaced by a headline search only if the system's own check found that it does not open. A provider can give a working address that is a list page rather than the article: BA's PR Newswire link is a "contracts" list page for this reason.
+- **Failed exits are retried, not forced.** If a time exit cannot cancel the stop and target first, nothing is sold that run (the stop stays at Alpaca). The next run, every 5 minutes, tries again. New buys only wait for the first morning exit attempt.
+- **Free-text conditions use the AI.** A condition Karthik writes in his own words is checked by the AI before each buy (once per stock per day, cached) and can block buys. If the AI is unsure, the buy is not made. General requests like "be more careful" become a concrete rule instead: a higher entry bar and two agreeing sources.
+- **Health line.** The dashboards say "running normally" only when the last run is under 40 minutes old, the AI reader's last check passed and the inbox was checked in the last 90 minutes.
 - **Not investment advice.** Paper trading only.
