@@ -102,6 +102,7 @@ export function matchCondition(texts: string[], value: string): number {
   const v = value.trim();
   const existing = `Conditions in force: ${listConditions(texts)}.`;
   if (!v) throw new Error(`say which condition to remove (by its number or its words). ${existing}`);
+  if (isOverBroad(v)) throw new Error(`"${v}" is too broad to say which condition is meant, so nothing was removed. To remove every condition, say "remove all conditions"; to remove one, give its number. ${existing}`);
   const num = /^(?:condition\s*|no\.?\s*|#)?(\d{1,2})$/i.exec(v);
   if (num) {
     const i = Number(num[1]) - 1;
@@ -116,6 +117,22 @@ export function matchCondition(texts: string[], value: string): number {
   if (hits.length === 1) return hits[0];
   if (!hits.length) throw new Error(`no condition matches "${v}", so nothing was removed. ${existing}`);
   throw new Error(`"${v}" matches ${hits.length} conditions, so nothing was removed; say which one by number. ${existing}`);
+}
+
+/** Values that name no particular condition ("all", "everything", "it", "the condition", one or two letters, punctuation). */
+export function isOverBroad(value: string): boolean {
+  const t = normCondition(value).replace(/["'`]/g, "").trim();
+  if (/^\d{1,2}$/.test(t) || /^(condition\s*|no\.?\s*|#)\d{1,2}$/.test(t)) return false;
+  if (t.replace(/[^a-z0-9]/g, "").length < 3) return true;
+  return /^(all|any|every|everything|anything|it|them|that|this|those|these|the|a|an)?\s*(of\s+)?(the\s+)?(conditions?|rules?|restrictions?|all|everything|anything|it|them|that|this)?$/.test(t);
+}
+
+/** Confidence in an email: "1%" is 0.01, "75%" is 0.75, "75" is 0.75, "0.75" is 0.75. A "%" always means percent. */
+export function parseConfidence(value: string): number | null {
+  const n = parseNumber(value);
+  if (n === null || !Number.isFinite(n)) return null;
+  if (/%/.test(value) || n > 1) return Math.round((n / 100) * 10000) / 10000;
+  return n;
 }
 
 /** Highest entry bar email may set (the rules schema maximum). */
@@ -178,6 +195,7 @@ function applyOne(r: Rules, o: Operation, ctx: { now: Date; emailId: number | nu
     if (o.op !== "set") throw new Error("numbers can only be set");
     const n = parseNumber(o.value);
     if (n === null || !Number.isFinite(n)) throw new Error(`"${o.value}" is not a number`);
+    if (f === "min_confidence") return { ...r, min_confidence: parseConfidence(o.value)! };
     const val = kind === "int" ? Math.round(n) : n;
     if (f === "max_position_pct") {
       if (val < 1.5 || val > 20) throw new Error(`the per-stock cap must be at least 1.5% and at most 20% of the portfolio, so ${fmtPct(val)} was not applied. The cap stays at ${fmtPct(r.max_position_pct)}`);
@@ -185,13 +203,13 @@ function applyOne(r: Rules, o: Operation, ctx: { now: Date; emailId: number | nu
     }
     if (f === "max_hold_days") return { ...r, max_hold_days: val, normal_exit_day: Math.min(r.normal_exit_day, val) };
     if (f === "position_pct" && val > DEFAULT_RULES.position_pct) throw new Error(`position size above ${DEFAULT_RULES.position_pct}% is not allowed`);
-    if (f === "min_confidence" && val > 1) return { ...r, min_confidence: val / 100 };   // "75%" -> 0.75
     return { ...r, [f]: val } as Rules;
   }
   if (BOOLEAN.includes(f)) {
     const b = o.op === "clear" ? false : parseBool(o.value);
     if (b === null) throw new Error(`"${o.value}" is not yes/no`);
     if (f === "buying_paused") return { ...r, buying_paused: b, pause_reason: b ? ctx.summary.slice(0, 200) || "Karthik asked to stop buying" : null };
+    if (f === "sell_all" && b && r.sell_all_requested_at) return r;              // already requested: never re-armed with a new time
     if (f === "sell_all") return b ? { ...r, sell_all_requested_at: ctx.now.toISOString(), buying_paused: true, pause_reason: "sell everything requested by Karthik" }
                                    : { ...r, sell_all_requested_at: null };
     return { ...r, [f]: b } as Rules;
@@ -242,6 +260,11 @@ function describe(o: Operation, before?: Rules, after?: Rules): string {
       const cap = after?.max_position_pct ?? parseNumber(o.value) ?? 0;
       return `per-stock cap set to ${fmtPct(cap)} (new buys at most ${fmtPct(cap - 1)}; holdings above ${fmtPct(cap - 0.5)} are trimmed back)`;
     }
+    case "max_hold_days": {
+      const clamped = before && after && after.normal_exit_day !== before.normal_exit_day;
+      return `hold at most ${after?.max_hold_days} trading days (buy day = day 1)${clamped ? `. The day a losing stock is sold also moved, from day ${before!.normal_exit_day} to day ${after!.normal_exit_day}, because it cannot be later than the maximum hold` : ""}`;
+    }
+    case "min_confidence": return `minimum AI confidence set to ${Math.round((after?.min_confidence ?? 0) * 100)}%`;
     case "buying_paused": return parseBool(o.value) ? "new buying paused (exits and stop-losses continue)" : "buying resumed";
     case "sell_all": return parseBool(o.value) ? "sell everything: all positions will be sold at the next trading window, then buying stays paused" : "sell-everything request cancelled";
     case "banned_sectors": return `${o.op} banned sector(s): ${o.value}`;
@@ -253,4 +276,28 @@ function describe(o: Operation, before?: Rules, after?: Rules): string {
     }
     default: return `${o.field.replace(/_/g, " ")} ${o.op === "set" ? "set to" : o.op} ${o.value}`.trim();
   }
+}
+
+/**
+ * When a change takes effect, for the confirmation reply. Email is read every 15 minutes and rules apply at the next
+ * 5-minute run, so up to about 20 minutes after sending. Sell everything also waits for the market: it runs in the next
+ * trading window (from 15 minutes after the US open, 9:45 am New York).
+ */
+export function effectNote(before: Rules, after: Rules): string {
+  const lines = ["These changes apply from the next scheduled run: up to about 20 minutes after you sent the email."];
+  if (after.sell_all_requested_at && !before.sell_all_requested_at) {
+    lines.push("Sell everything waits for the market: if the US market is open, it runs within about 20 minutes; otherwise at the next market open, from 9:45 am New York time (8:15 pm IST in December).");
+  }
+  return lines.join(" ");
+}
+
+/** A rule-changing email older than this is not acted on (a replayed or resent old email must not re-apply an old instruction). */
+export const MAX_INSTRUCTION_AGE_HOURS = 24;
+export function isStaleInstruction(sent: Date, now: Date): boolean {
+  return now.getTime() - sent.getTime() > MAX_INSTRUCTION_AGE_HOURS * 3600_000;
+}
+
+/** Replies and forwards carry an earlier email's subject: it is context, not a new instruction, so the AI does not see it. */
+export function subjectForAi(subject: string): string {
+  return /^\s*(re|fwd?|aw|sv)\s*(\[\d+\])?\s*:/i.test(subject) ? "(reply or forward; the subject is from an earlier email and is not an instruction)" : subject;
 }

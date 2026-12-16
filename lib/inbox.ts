@@ -3,7 +3,8 @@ import { env, redact } from "./env";
 import { q } from "./db";
 import { withSafeMailbox } from "./mailbox";
 import { fetchAllowedMessages, bareAddress } from "./mailFilter";
-import { applyOperations, senderAuthenticated, EMAIL_SCHEMA, EDITABLE_FIELDS, type Operation } from "./inboxLogic";
+import { applyOperations, senderAuthenticated, EMAIL_SCHEMA, EDITABLE_FIELDS, effectNote, isStaleInstruction, subjectForAi, MAX_INSTRUCTION_AGE_HOURS, type Operation } from "./inboxLogic";
+import { createHash } from "node:crypto";
 import { getActiveRules, saveRulesVersion, type Rules } from "./rules";
 import { geminiJson } from "./gemini";
 import { sendMail, alertTeam } from "./mail";
@@ -30,7 +31,7 @@ Return:
 - summary: one short sentence of what he asked.
 - answer: for a question, a short factual answer using only the status given; otherwise "".`;
 
-interface Parsed { messageId: string; from: string; subject: string; text: string; date: Date; authResults: string[] }
+export interface Parsed { messageId: string; from: string; subject: string; text: string; date: Date; authResults: string[] }
 
 async function parse(source: Buffer | string): Promise<Parsed> {
   const m = await simpleParser(source);
@@ -39,13 +40,18 @@ async function parse(source: Buffer | string): Promise<Parsed> {
   // The full header list keeps every Authentication-Results line in order (top = added by Google).
   const lines = m.headerLines.filter((h) => h.key === "authentication-results").map((h) => h.line.replace(/^authentication-results:\s*/i, ""));
   return {
-    messageId: m.messageId ?? `${m.date?.toISOString()}-${m.subject}`,
+    messageId: m.messageId ?? fallbackMessageId(m.headerLines.find((h) => h.key === "from")?.line ?? "", m.date?.toISOString() ?? "", m.subject ?? "", m.text ?? ""),
     from: m.from?.value?.[0]?.address ?? "",
     subject: m.subject ?? "",
     text: (m.text ?? "").slice(0, 8000),
     date: m.date ?? new Date(),
     authResults: lines.length ? lines : authResults,
   };
+}
+
+/** Stable id for an email that has no Message-ID: the same email always gets the same id, so a replay is processed once. */
+export function fallbackMessageId(from: string, date: string, subject: string, text: string): string {
+  return "no-id-" + createHash("sha256").update([from, date, subject, text.slice(0, 4000)].join("\n")).digest("hex").slice(0, 32);
 }
 
 /** Strip quoted earlier messages so only Karthik's new words are read. */
@@ -115,7 +121,7 @@ export async function runInbox(now = new Date()): Promise<string> {
   }
 }
 
-async function handle(p: Parsed, now: Date): Promise<string> {
+export async function handle(p: Parsed, now: Date): Promise<string> {
   const from = bareAddress(p.from);
   const isKarthikAddr = env.instructionSenders.includes(from);
   const auth = senderAuthenticated(p.authResults, from);
@@ -144,11 +150,13 @@ async function handle(p: Parsed, now: Date): Promise<string> {
   const body = newPartOf(p.text).replace(/<\/?email/gi, "");
   const ai = await geminiJson<{ kind: string; operations: Operation[]; summary: string; answer: string }>({
     purpose: "read_email", system: SYSTEM,
-    user: `Current status (for answering questions only):\n${status}\n\n<email>\nSubject: ${subj.replace(/<\/?email/gi, "")}\n\n${body}\n</email>`,
+    user: `Current status (for answering questions only):\n${status}\n\n<email>\nSubject: ${subjectForAi(subj).replace(/<\/?email/gi, "")}\n\n${body}\n</email>`,
     schema: EMAIL_SCHEMA, maxOutputTokens: 1500,
   });
-  const ops = (ai.operations ?? []).filter((o) => (EDITABLE_FIELDS as readonly string[]).includes(o.field));
+  const stale = isStaleInstruction(p.date, now);
+  const ops = stale ? [] : (ai.operations ?? []).filter((o) => (EDITABLE_FIELDS as readonly string[]).includes(o.field));
   const res = applyOperations(rules, ops, { now, emailId, summary: ai.summary ?? "" });
+  if (stale && (ai.operations ?? []).length) res.refused.push(`this email was sent more than ${MAX_INSTRUCTION_AGE_HOURS} hours ago, so its instructions were not applied (a resent or replayed old email must not change the rules). Send it again if it still stands`);
   const realChanges = res.changes.filter((c) => !c.endsWith("already in force"));
   let newVersion: number | null = null;
   if (realChanges.length) newVersion = await saveRulesVersion(res.rules, `email:${emailId}`, `${ai.summary}`.slice(0, 300) || realChanges.join("; "));
@@ -162,7 +170,7 @@ async function handle(p: Parsed, now: Date): Promise<string> {
 
   // Confirmation reply to Karthik's own address only.
   const lines = [`Hello Karthik,`, ``, `Received: "${subj}"${ai.summary ? ` (${ai.summary})` : ""}.`, ``];
-  if (newVersion) lines.push(`Done. Rules are now version ${newVersion} (was ${version}), in force from the next run (within 5 minutes during market hours):`, ...realChanges.map((c) => `- ${c}`), ``);
+  if (newVersion) lines.push(`Done. Rules are now version ${newVersion} (was ${version}):`, ...realChanges.map((c) => `- ${c}`), ``, effectNote(rules, res.rules), ``);
   const already = res.changes.filter((c) => c.endsWith("already in force"));
   if (already.length) lines.push(`Already in force, nothing to change:`, ...already.map((c) => `- ${c}`), ``);
   if (res.refused.length) lines.push(`Not done:`, ...res.refused.map((c) => `- ${c}`), ``, `Hard limits (10% cash floor, at most 14 positions, 3% stop, hold at most 3 days, entry bar never lowered) cannot be relaxed by email.`, ``);
