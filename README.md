@@ -162,7 +162,7 @@ Jobs can also be run by hand: `GET /api/jobs/tick|inbox|health?wait=1` with the 
 
 ```
 npm install
-npm test          # 191 unit tests in 16 files (rules, scoring, sizing, exits and retries, trims, learning, mail filter, inbox,
+npm test          # 191 unit tests in 15 files (rules, scoring, sizing, exits and retries, trims, learning, mail filter, inbox,
                   #   email conditions, report, links, protection, sell-by, health line, family privacy, cron plan)
 npm run build
 ```
