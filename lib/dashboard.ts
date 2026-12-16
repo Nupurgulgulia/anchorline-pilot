@@ -1,6 +1,9 @@
 import { q, one } from "./db";
 import { alpaca } from "./alpaca";
-import { latestPrices } from "./market";
+import { getSessions, latestPrices } from "./market";
+import { getActiveRules } from "./rules";
+import { sellByDate } from "./exitPolicy";
+import { kvGet } from "./ops";
 import { env } from "./env";
 import { sectorOf } from "./news";
 
@@ -37,12 +40,16 @@ export async function loadDashboard() {
             (SELECT n.headline FROM news_items n WHERE n.url = trades.news_url ORDER BY n.id LIMIT 1) AS headline,
             (SELECT bool_or(n.link_ok) FROM news_items n WHERE n.url = trades.news_url) AS link_ok
        FROM trades ORDER BY id DESC LIMIT 200`), [], "trades");
+  // "Sell by" is worked out from the rules in force now, not the date stored when the order filled.
+  const [sessions, active] = await Promise.all([safe(getSessions(), [], "calendar"), safe(getActiveRules(), null, "rules")]);
+  const sellBy = (buyDay: unknown, stored: unknown): string | null =>
+    buyDay && active && sessions.length ? sellByDate(sessions, String(buyDay).slice(0, 10), active.rules) : ((stored as string) ?? null);
   const bySymbolOpen = new Map(trades.filter((t) => ["open", "pending", "closing"].includes(String(t.status))).map((t) => [String(t.symbol), t]));
   const holdings: Holding[] = positions.map((p) => {
     const t = bySymbolOpen.get(p.symbol);
     return {
       symbol: p.symbol, qty: Number(p.qty), avg: Number(p.avg_entry_price), price: Number(p.current_price), value: Number(p.market_value),
-      pnl: Number(p.unrealized_pl), pnlPct: Number(p.unrealized_plpc) * 100, buyDay: (t?.buy_day as string) ?? null, exitBy: (t?.exit_by as string) ?? null,
+      pnl: Number(p.unrealized_pl), pnlPct: Number(p.unrealized_plpc) * 100, buyDay: (t?.buy_day as string) ?? null, exitBy: t ? sellBy(t.buy_day, t.exit_by) : null,
       reason: (t?.reason as string) ?? null, url: (t?.news_url as string) ?? null, headline: (t?.headline as string) ?? null, linkOk: (t?.link_ok as boolean | null) ?? null, stop: (t?.stop_price as number) ?? null, target: (t?.target_price as number) ?? null,
     };
   });
@@ -104,12 +111,15 @@ export async function loadDashboard() {
   };
   const lastTick = runs.find((r) => r.job === "tick" && r.success);
   const lastTickAgeMin = lastTick ? Math.round((Date.now() - new Date(String(lastTick.started_at)).getTime()) / 60000) : null;
+  const lastInbox = await safe(one<{ started_at: string }>(`SELECT started_at::text FROM runs WHERE job='inbox' AND success ORDER BY started_at DESC LIMIT 1`), null, "inbox runs");
+  const lastInboxAgeMin = lastInbox ? Math.round((Date.now() - new Date(lastInbox.started_at).getTime()) / 60000) : null;
+  const aiHealth = await safe(kvGet<{ ok: boolean; at: string }>("health:ai"), null, "ai health");
 
   return {
     asOf: new Date().toISOString(), dryRun: env.dryRun, accountNumber: acct?.account_number ?? null,
     equity, cash, startEquity, portfolioPct, spyPct, dayPct, cashPct: (cash / equity) * 100,
     holdings, trades, closed, wins, losses, realised, completedTarget: 20,
-    rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows, lastTickAgeMin, contacts, sectors, series, errors: [...errors],
+    rules, ruleHistory, emails, sources, events, trustLog, signals, runs, costByDay, costTotal, shadows, lastTickAgeMin, lastInboxAgeMin, aiHealth, contacts, sectors, series, errors: [...errors],
   };
 }
 export type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;

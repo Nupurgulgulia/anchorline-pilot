@@ -61,6 +61,7 @@ export async function runTick(now = new Date()): Promise<string> {
     if (st && m && now < st.closeUtc && Date.now() < deadline - 90_000) {
       const r = await step("analyse", log, () => analyseNews({ rules, rulesVersion, sessions, now, deadline, log }));
       aiHealthy = r.ok ? r.value : false;
+      await kvSet("health:ai", { ok: aiHealthy, at: new Date().toISOString() }).catch(() => {});
       if (aiHealthy === false) await alertTeam("ai_down", "Anchorline's AI news reader is down, so no new buys (sales keep running)", log.join("\n"));
     }
 

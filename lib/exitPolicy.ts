@@ -33,6 +33,21 @@ export function timeExitDecision(args: {
   return { exit: false };
 }
 
+/**
+ * "Sell by" under the rules in force now (shown on the dashboards and in the report, so a rule change by email is
+ * reflected at once): the last allowed hold day, or the last trading day of that week if positions are closed before
+ * the weekend, whichever comes first. Null if a sell-everything request is pending (then: at the next trading window).
+ */
+export function sellByDate(sessions: Session[], buyDay: string, rules: Rules): string | null {
+  if (rules.sell_all_requested_at) return null;
+  const days = sessions.filter((s) => s.date >= buyDay).map((s) => s.date);
+  const maxDay = days[Math.min(rules.max_hold_days, 3) - 1] ?? null;
+  if (!rules.flatten_on_last_day_of_week) return maxDay;
+  const weekEnd = days.find((d) => isLastTradingDayOfWeek(sessions, d)) ?? null;
+  if (!maxDay) return weekEnd;
+  return weekEnd && weekEnd < maxDay ? weekEnd : maxDay;
+}
+
 /** The exit-by date stored on a trade at fill time (latest allowed day). */
 export function exitByDate(sessions: Session[], buyDay: string, rules: Rules): string | null {
   const days = sessions.filter((s) => s.date >= buyDay).map((s) => s.date);

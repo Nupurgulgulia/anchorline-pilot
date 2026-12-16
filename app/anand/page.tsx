@@ -1,11 +1,13 @@
 import { loadDashboard } from "@/lib/dashboard";
 import { Page, Stats, Section, Table, ValueChart, money, pct, ist, tone, tickerFrom } from "../ui";
+import { healthLine } from "@/lib/health";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Anchorline pilot · Mr Anand" };
 
 export default async function Anand() {
   const d = await loadDashboard();
+  const health = healthLine(d);
   const beat = d.spyPct === null ? null : d.portfolioPct - d.spyPct;
   const decided = d.wins + d.losses;
   const winRate = decided ? (d.wins / decided) * 100 : null;
@@ -39,7 +41,7 @@ export default async function Anand() {
           {" "}Realised profit so far is {money(d.realised)}. Karthik's rules are on version {rulesVersion}
           {rulesVersion > 1 ? `, changed ${rulesVersion - 1} time${rulesVersion === 2 ? "" : "s"} by email` : ", unchanged since launch"}.
           {" "}Instructions are accepted by email from {d.contacts.senders.length} authorised address{d.contacts.senders.length === 1 ? "" : "es"}, and the evening report goes to {d.contacts.recipients.length}.
-          {" "}{d.lastTickAgeMin !== null && d.lastTickAgeMin <= 40 ? "The system is running normally." : "The system has not run recently and the team has been alerted."}
+          {" "}<span style={{ color: health.ok ? undefined : "var(--warn, #f5b84b)" }}>{health.text}</span>
         </p>
       </Section>
       </div>
