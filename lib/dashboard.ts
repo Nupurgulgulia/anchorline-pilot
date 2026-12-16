@@ -2,6 +2,7 @@ import { q, one } from "./db";
 import { alpaca } from "./alpaca";
 import { getSessions, latestPrices } from "./market";
 import { getActiveRules } from "./rules";
+import { dayStr } from "./time";
 import { sellByDate } from "./exitPolicy";
 import { kvGet } from "./ops";
 import { env } from "./env";
@@ -43,7 +44,7 @@ export async function loadDashboard() {
   // "Sell by" is worked out from the rules in force now, not the date stored when the order filled.
   const [sessions, active] = await Promise.all([safe(getSessions(), [], "calendar"), safe(getActiveRules(), null, "rules")]);
   const sellBy = (buyDay: unknown, stored: unknown): string | null =>
-    buyDay && active && sessions.length ? sellByDate(sessions, String(buyDay).slice(0, 10), active.rules) : ((stored as string) ?? null);
+    buyDay && active && sessions.length ? sellByDate(sessions, dayStr(buyDay)!, active.rules) : ((stored as string) ?? null);
   const bySymbolOpen = new Map(trades.filter((t) => ["open", "pending", "closing"].includes(String(t.status))).map((t) => [String(t.symbol), t]));
   const holdings: Holding[] = positions.map((p) => {
     const t = bySymbolOpen.get(p.symbol);

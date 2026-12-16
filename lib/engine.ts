@@ -11,7 +11,7 @@ import { averageDailyValue, latestPrices, linkOpens, previousSession, priceAtTim
 import { freshCutoff, sectorOf } from "./news";
 import { prefilterReason, readNewsBatch } from "./reader";
 import { GeminiUnavailable, geminiJson } from "./gemini";
-import { dateIn, ET } from "./time";
+import { dateIn, dayStr, ET } from "./time";
 import { createHash } from "node:crypto";
 import { kvGet, kvSet } from "./ops";
 import type { Rules } from "./rules";
@@ -362,7 +362,7 @@ export function exitDecisions(args: { rules: Rules; sessions: Session[]; positio
   const bySym = new Map(openTrades.map((t) => [t.symbol, t]));
   return positions.map((p) => {
     const t = bySym.get(p.symbol);
-    const buyDay = t?.buy_day ? String(t.buy_day).slice(0, 10) : null;
+    const buyDay = dayStr(t?.buy_day);
     const winning = num(p.current_price) > num(p.avg_entry_price);
     const banned = rules.banned_symbols.map((s) => s.toUpperCase()).includes(p.symbol);
     const d = buyDay

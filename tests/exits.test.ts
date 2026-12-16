@@ -161,4 +161,12 @@ describe("3-day rule on 16 Dec", () => {
     expect(state.submitted).toEqual([]);
     expect(state.alerts).toEqual([]);
   });
+
+  it("works when the database returns buy_day as a Date object (the bug that made every position 'day 0')", () => {
+    const d = exitDecisions({ rules: DEFAULT_RULES, sessions: cal, today: "2026-12-16", slot: "morning",
+      positions: [pos("BA", "150", "151"), pos("ORCL", "110", "107")],
+      openTrades: [{ id: 1, symbol: "BA", buy_day: new Date(2026, 11, 14), status: "open" } as any, { id: 3, symbol: "ORCL", buy_day: new Date(2026, 11, 15), status: "open" } as any] });
+    expect(d[0]).toMatchObject({ symbol: "BA", buyDay: "2026-12-14", tradingDay: 3, exit: true, reason: "max_hold" });
+    expect(d[1]).toMatchObject({ symbol: "ORCL", buyDay: "2026-12-15", tradingDay: 2, exit: false });
+  });
 });

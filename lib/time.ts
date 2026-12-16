@@ -42,3 +42,18 @@ export function addMinutes(d: Date, min: number): Date {
 export function fmtIst(d: Date): string {
   return new Intl.DateTimeFormat("en-IN", { timeZone: IST, dateStyle: "medium", timeStyle: "short" }).format(d) + " IST";
 }
+
+/**
+ * A DATE column as "YYYY-MM-DD". The database driver returns DATE values from `SELECT *` as JS Date objects built at
+ * local midnight, and String(date).slice(0, 10) then gives "Mon Dec 14" (which silently broke the day count). Strings pass through.
+ */
+export function dayStr(v: unknown): string | null {
+  if (v === null || v === undefined || v === "") return null;
+  if (v instanceof Date) {
+    if (Number.isNaN(v.getTime())) return null;
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
+  }
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(v));
+  return m ? m[1] : null;
+}

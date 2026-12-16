@@ -40,3 +40,14 @@ describe("dashboard health line", () => {
     expect(healthLine({ lastTickAgeMin: 40, lastInboxAgeMin: 10, aiHealth: ai }).ok).toBe(false);
   });
 });
+
+import { dayStr } from "@/lib/time";
+describe("dayStr", () => {
+  it("turns a driver Date, a text date or a timestamp string into YYYY-MM-DD", () => {
+    expect(dayStr(new Date(2026, 11, 14))).toBe("2026-12-14");
+    expect(dayStr("2026-12-14")).toBe("2026-12-14");
+    expect(dayStr("2026-12-14T15:00:00Z")).toBe("2026-12-14");
+    expect(dayStr(null)).toBeNull();
+    expect(dayStr("Mon Dec 14")).toBeNull();
+  });
+});
