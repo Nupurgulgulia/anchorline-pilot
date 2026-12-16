@@ -54,14 +54,14 @@ export async function runTick(now = new Date()): Promise<string> {
     const a = await step("news:alpaca", log, () => collectAlpacaNews(now));
     const s = await step("news:sec8k", log, () => collectSec8k(12));
     if (a.ok || s.ok) log.push(`news +${a.ok ? a.value : 0} benzinga, +${s.ok ? s.value : 0} sec`);
-    if (!a.ok && !s.ok) await alertTeam("news_down", "All news sources failed", log.join("\n"));
+    if (!a.ok && !s.ok) await alertTeam("news_down", "Anchorline news feed is down", log.join("\n"));
 
     // 2) AI reading, only while it can still lead to a buy or an exit today
     let aiHealthy: boolean | null = null;
     if (st && m && now < st.closeUtc && Date.now() < deadline - 90_000) {
       const r = await step("analyse", log, () => analyseNews({ rules, rulesVersion, sessions, now, deadline, log }));
       aiHealthy = r.ok ? r.value : false;
-      if (aiHealthy === false) await alertTeam("ai_down", "Gemini unavailable: no new buys, exits continue", log.join("\n"));
+      if (aiHealthy === false) await alertTeam("ai_down", "Anchorline's AI news reader is down, so no new buys (sales keep running)", log.join("\n"));
     }
 
     // 3) trading session work
@@ -103,7 +103,7 @@ export async function runTick(now = new Date()): Promise<string> {
     if (now >= reportAt && ns && ns.openUtc.getTime() - reportAt.getTime() < 14 * 3600_000 && !(await dailyTaskDone(istDate, "report"))) {
       if (await claimDailyTask(istDate, "report")) {
         const r = await step("report", log, () => sendReport({ rules, rulesVersion, kind: "daily", now, aiHealthy, dashboardUrl: process.env.PUBLIC_URL }));
-        if (!r.ok) { await unclaimDailyTask(istDate, "report"); await alertTeam("report_failed", "Evening report failed", log.join("\n")); }
+        if (!r.ok) { await unclaimDailyTask(istDate, "report"); await alertTeam("report_failed", "Anchorline evening update could not be sent", log.join("\n")); }
         else log.push(`report sent: ${r.value.subject} -> ${r.value.to.join(", ")}`);
       }
     }
@@ -137,7 +137,7 @@ export async function runTick(now = new Date()): Promise<string> {
   } finally {
     await endRun(runId, !failed, log.join("\n") || "ok", failed ? log.filter((l) => /FAILED|aborted|rules:/.test(l)).join("\n") : undefined).catch(() => {});
     await releaseLock("tick", holder).catch(() => {});
-    if (failed) await alertTeam("tick_failed", "A scheduled run had failures", log.join("\n"));
+    if (failed) await alertTeam("tick_failed", "Anchorline needs a look — a scheduled run had problems", log.join("\n"));
   }
 }
 
@@ -155,13 +155,13 @@ export async function runHealth(now = new Date()): Promise<string> {
     notes.push(`last good tick ${Number.isFinite(ageMin) ? Math.round(ageMin) + " min ago" : "never"}`);
     if (ageMin > 40) {
       ok = false;
-      await alertTeam("tick_stale", "Scheduled runs were missed; running now", notes.join("\n"));
+      await alertTeam("tick_stale", "Anchorline missed some scheduled runs and is catching up", notes.join("\n"));
       notes.push(await runTick(now));
     }
     const inbox = await one<{ started_at: string }>(`SELECT started_at::text FROM runs WHERE job='inbox' AND success ORDER BY started_at DESC LIMIT 1`);
     if (inbox && now.getTime() - new Date(inbox.started_at).getTime() > 90 * 60000) {
       ok = false;
-      await alertTeam("inbox_stale", "Inbox job has not run for 90+ minutes", "Check the cron-job.org inbox job.");
+      await alertTeam("inbox_stale", "Anchorline has not checked its inbox for over 90 minutes", "Check the cron-job.org inbox job.");
       notes.push("inbox stale");
     }
     // stale locks older than 10 minutes are removed (a crashed run can never block forever)
@@ -170,7 +170,7 @@ export async function runHealth(now = new Date()): Promise<string> {
   } catch (e) {
     ok = false;
     notes.push(`health error: ${(e as Error).message}`);
-    await alertTeam("health_error", "Health check error", notes.join("\n"));
+    await alertTeam("health_error", "Anchorline health check ran into a problem", notes.join("\n"));
     return notes.join("\n");
   } finally {
     await endRun(runId, ok, notes.join("\n")).catch(() => {});

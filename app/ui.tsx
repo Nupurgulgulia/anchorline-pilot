@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { isArticleUrl, newsHref } from "@/lib/links";
 
 export const money = (v: number | null | undefined, d = 0) =>
   v === null || v === undefined || !Number.isFinite(v) ? "–" : `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
@@ -17,27 +18,12 @@ const LINKS: { key: Nav; href: string; label: string }[] = [
   { key: "settings", href: "/settings", label: "Settings" },
 ];
 
-/**
- * Some feeds hand over a section/index page (e.g. ".../contracts-list/") instead of the article.
- * An article URL has a long slug, a long number, or a file extension in its last path segment.
- */
-export function isArticleUrl(url: string | null | undefined): boolean {
-  if (!url) return false;
-  try {
-    const u = new URL(url);
-    const last = u.pathname.replace(/\/+$/, "").split("/").pop() ?? "";
-    if (/-list$|^(news|newsroom|latest-news|industry|category|tag|topics?|press-releases?)$/i.test(last)) return false;
-    return last.length >= 20 || /\d{5,}/.test(last) || /\.(htm|html|txt|pdf|php|aspx?)$/i.test(last) || u.searchParams.size > 0;
-  } catch { return false; }
-}
+export { isArticleUrl };
 
 /** Link to the story; if the feed gave an index page, link to a search for the exact headline instead. */
 export function NewsLink({ url, headline, children }: { url?: string | null; headline?: string | null; children: ReactNode }) {
-  if (isArticleUrl(url)) return <Link href={url}>{children}</Link>;
-  if (!headline) return <>{children}</>;
-  const host = (() => { try { return url ? new URL(url).hostname.replace(/^www\./, "") : ""; } catch { return ""; } })();
-  const q = encodeURIComponent(`"${headline.slice(0, 120)}"${host ? " site:" + host : ""}`);
-  return <Link href={`https://www.google.com/search?q=${q}`}>{children}</Link>;
+  const href = newsHref(url, headline);
+  return href ? <Link href={href}>{children}</Link> : <>{children}</>;
 }
 
 /** Pill tabs inside a page, driven by ?tab= so they work without client JavaScript. */

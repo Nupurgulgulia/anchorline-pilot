@@ -32,6 +32,12 @@ export async function sendMail(args: { to: string | string[]; subject: string; t
   throw last;
 }
 
+/** Alert subjects read like a person wrote them: no brackets or prefixes, and always mention Anchorline. */
+export function alertSubject(subject: string): string {
+  const s = subject.replace(/^\s*\[[^\]]*\]\s*/, "").trim();
+  return /anchorline/i.test(s) ? s : `Anchorline needs a look — ${s.charAt(0).toLowerCase()}${s.slice(1)}`;
+}
+
 /**
  * Alert the team (ALERT_TO, never Karthik). Throttled: the same alert key at most once per
  * 60 minutes so a stuck failure cannot flood the mailbox or hit Gmail's daily limit.
@@ -44,5 +50,5 @@ export async function alertTeam(key: string, subject: string, text: string): Pro
     if (last && Date.now() - new Date(last).getTime() < 60 * 60000) return;
     await kvSet(`alert:${key}`, new Date().toISOString());
   } catch { /* DB down: still try to send */ }
-  try { await sendMail({ to, subject: `[Anchorline alert] ${subject}`, text }); } catch { /* nothing more we can do */ }
+  try { await sendMail({ to, subject: alertSubject(subject), text }); } catch { /* nothing more we can do */ }
 }

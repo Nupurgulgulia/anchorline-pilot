@@ -98,7 +98,7 @@ export async function runInbox(now = new Date()): Promise<string> {
   } catch (e) {
     ok = false;
     log.push(`inbox error: ${redact((e as Error).message).slice(0, 300)}`);
-    await alertTeam("inbox_error", "Inbox job error", log.join("\n"));
+    await alertTeam("inbox_error", "Anchorline had trouble reading its inbox", log.join("\n"));
     return log.join("\n");
   } finally {
     if (lock) await releaseLock("inbox", lock).catch(() => {});
@@ -119,7 +119,7 @@ async function handle(p: Parsed, now: Date): Promise<string> {
     await q(`INSERT INTO emails (message_id, from_addr, subject, received_at, auth_ok, is_karthik, class, action_taken, status)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'done') ON CONFLICT (message_id) DO NOTHING`,
       [p.messageId, from, subj, p.date, auth.ok, false, cls, `no change: ${why}`]);
-    if (isKarthikAddr) await alertTeam(`spoof-${p.messageId}`, "Email claiming to be Karthik was refused", `From: ${from}\nSubject: ${subj}\nReason: ${why}\nNo rule was changed.`);
+    if (isKarthikAddr) await alertTeam(`spoof-${p.messageId}`, "Anchorline refused an email pretending to be Karthik", `From: ${from}\nSubject: ${subj}\nReason: ${why}\nNo rule was changed.`);
     return `email from ${from} "${subj.slice(0, 60)}": ${cls}, ${why}`;
   }
 

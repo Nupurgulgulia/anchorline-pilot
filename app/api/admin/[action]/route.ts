@@ -42,7 +42,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
     }
     if (action === "testmail") {
       // Only to the team alert address (never to Karthik or anyone else).
-      const r = await sendMail({ to: env.alertTo || env.gmailAddress, subject: "Anchorline pilot: connection test", text: "Test message from the deployed Anchorline pilot. No action needed." });
+      const r = await sendMail({ to: env.alertTo || env.gmailAddress, subject: "Anchorline connection test, nothing to do", text: "Test message from the deployed Anchorline pilot. No action needed." });
       return Response.json({ ok: true, sent_to: "ALERT_TO", accepted: (r?.accepted ?? []).length });
     }
     if (action === "report") {
@@ -67,7 +67,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
     }
     if (action === "report_since") return Response.json({ ok: true, since: await reportSince() });
     if (action === "alert") {
-      await alertTeam(`test-${Date.now()}`, "Test alert (no action needed)", "This is a test of the Anchorline team alert. Nothing is wrong.");
+      await alertTeam(`test-${Date.now()}`, "Anchorline alert test, nothing is wrong", "This is a test of the Anchorline team alert. Nothing is wrong.");
       return Response.json({ ok: true, sent_to: "ALERT_TO" });
     }
     if (action === "order_probe") return Response.json(await orderProbe());
