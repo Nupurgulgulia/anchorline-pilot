@@ -18,7 +18,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const rules: { l: string; v: string; n?: string }[] = [
     { l: "Per-stock cap", v: `${r.max_position_pct}%`, n: `each buy ${r.position_pct}% of the account` },
     { l: "Open positions", v: `max ${r.max_open_positions}`, n: `cash floor ${r.cash_floor_pct}%` },
-    { l: "Stop-loss", v: `−${r.stop_loss_pct}%`, n: "sits at the broker from purchase" },
+    { l: "Stop-loss", v: `−${r.stop_loss_pct}%`, n: "below the order price, at the broker from purchase; the fill can be lower, so usually 1.5–3% below the price paid" },
     { l: "Take-profit", v: `+${r.take_profit_pct}%`, n: "sits at the broker from purchase" },
     { l: "Holding time", v: `day ${r.normal_exit_day}–${r.max_hold_days}`, n: "buy day = day 1; sold by day " + r.max_hold_days },
     { l: "Entry bar", v: `score ≥ ${r.min_score}`, n: `confidence ≥ ${r.min_confidence}, materiality ≥ ${r.min_materiality}${r.require_two_sources ? ", two sources" : ""}` },

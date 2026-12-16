@@ -87,7 +87,7 @@ describe("helpers", () => {
     expect(oneSentence("Big deal signed. It matters. Score 0.47 (sec_8k).")).toBe("Big deal signed.");
   });
   it("sell reasons in plain words", () => {
-    expect(sellReasonWords("stop", 3, 6)).toMatch(/3% stop-loss/);
+    expect(sellReasonWords("stop", 3, 6)).toMatch(/stop-loss \(set 3% below the order price\)/);
     expect(sellReasonWords("time", 3, 6)).toBe("reached the end of its holding time");
   });
   it("learned lines", () => {

@@ -51,7 +51,7 @@ export function oneSentence(s: string | null | undefined, max = 160): string {
 export function sellReasonWords(reason: string, stopLossPct: number, takeProfitPct: number): string {
   switch (reason) {
     case "target": return `hit the ${takeProfitPct}% profit target`;
-    case "stop": return `fell to the ${stopLossPct}% stop-loss, so it was sold to limit the loss`;
+    case "stop": return `hit its stop-loss (set ${stopLossPct}% below the order price), so it was sold to limit the loss`;
     case "time": return "reached the end of its holding time";
     case "bad_news": return "sold early after bad news about the company";
     case "trim": return "trimmed to stay under the limit per stock";

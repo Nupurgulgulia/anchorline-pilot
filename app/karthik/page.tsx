@@ -57,7 +57,7 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
                 <div><span>Started with</span><span>{money(d.startEquity)}</span></div>
                 <div><span>S&amp;P 500 since start</span><span style={{ color: tone(d.spyPct) }}>{pct(d.spyPct)}</span></div>
                 <div><span>Orders waiting to fill</span><span>{waiting.length ? waiting.length : "none, all filled"}</span></div>
-                <div><span>Stop / target on every buy</span><span>−{String(r.stop_loss_pct)}% / +{String(r.take_profit_pct)}%</span></div>
+                <div><span>Stop-loss / target on every buy</span><span>{String(r.stop_loss_pct)}% below the order price / +{String(r.take_profit_pct)}%</span></div>
                 <div><span>Always sold by</span><span>day {String(r.max_hold_days)} (buy day = 1)</span></div>
                 <div><span>Stories bought, last 24 h</span><span>{bought} of {d.signals.length} scored</span></div>
                 <div><span>Rules</span><span><a href="/settings">version {d.rules?.version ?? 1}</a></span></div>
@@ -66,7 +66,7 @@ export default async function Karthik({ searchParams }: { searchParams: Promise<
             </Section>
           </div>
 
-          <Section title={`Holdings now · ${d.holdings.length}`} note="Each has a stop-loss and take-profit order sitting at the broker. Click the reason to open the news story.">
+          <Section title={`Holdings now · ${d.holdings.length}`} note="Each has a stop-loss and take-profit order sitting at the broker. The stop is set 3% below the order price; the fill is often a little lower, so the stop below the price paid is usually 1.5–3%. Click the reason to open the news story.">
             <Table head={["Stock", "Shares", "Bought at", "Now", "Value", "P&L", "Stop", "Target", "Sell by", "Why we bought"]} empty="No positions right now."
               rows={d.holdings.map((h) => [<b key="s">{h.symbol}</b>, h.qty, money(h.avg, 2), money(h.price, 2), money(h.value),
                 <span key="p" style={{ color: tone(h.pnl) }}>{money(h.pnl)} ({pct(h.pnlPct)})</span>, money(h.stop, 2), money(h.target, 2), h.exitBy ?? "–",

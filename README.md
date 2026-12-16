@@ -28,7 +28,7 @@ Every 5 minutes during US market hours (8:00 pm to 2:30 am IST), one scheduled r
    - it is banned, or the daily buy limit is reached;
    - buying it would leave less than 10% in cash, or make more than 14 open positions;
    - a market-wide brake is on.
-5. **Buy.** Each position is 6% of the account, capped at 10% per stock. The order is a limit order at most 0.5% above the price, sent to Alpaca as a **bracket order**: the stop-loss (−3%) and take-profit (+6%) sit at the broker, so they still work if our system is down. If the order hasn't filled after 15 minutes, it is cancelled.
+5. **Buy.** Each position is 6% of the account, capped at 10% per stock. The order is a limit order at most 0.5% above the price, sent to Alpaca as a **bracket order**: the stop-loss (3% below the order price) and take-profit (+6%) sit at the broker, so they still work if our system is down. The order price is the most the system will pay; the actual fill is often a little lower, so the stop usually ends up about 1.5–3% below the price paid. (This is disclosed, not changed: the stop is never wider than 3%.) If the order hasn't filled after 15 minutes, it is cancelled.
 6. **Sell.**
    - **Time:** at 9:45 am ET, before any new buys, on day 2 after the buy (the buy day is day 1), and always by day 3.
    - **Bad news:** when clearly negative news about a held stock arrives.
@@ -86,7 +86,7 @@ An "Anchorline" email from anyone else is logged as ignored and can never change
 **Hard limits no email can relax:**
 - at least 10% in cash;
 - at most 14 positions;
-- stop-loss no wider than 3%;
+- stop-loss 3% below the order price, so never wider than 3% below the price paid (often 1.5–3%, because the fill can be below the order price);
 - hold for at most 3 trading days;
 - each buy no bigger than 6%;
 - the entry bar can be raised but never lowered.
